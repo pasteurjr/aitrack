@@ -1,0 +1,80 @@
+{
+  "incident_correlation": {
+    "errno": 1364,
+    "message": "Field 'tenant_id' doesn't have a default value"
+  },
+  "geofence_incident_correlation": {
+    "errno": 1364,
+    "message": "Field 'tenant_id' doesn't have a default value"
+  },
+  "tracker_events_after_transaction": 0,
+  "tabs": {
+    "▶ Replay": {
+      "selected": "page"
+    },
+    "🔔 Notificações": {
+      "selected": "page"
+    },
+    "🧾 Execuções IA": {
+      "selected": "page"
+    },
+    "🧠 Agentes": {
+      "selected": "page"
+    },
+    "📊 Dashboard": {
+      "selected": "page"
+    },
+    "⏱️ Timeline": {
+      "selected": "page"
+    },
+    "📈 Análises": {
+      "selected": "page"
+    },
+    "🤖 Monitores AI": {
+      "selected": "page"
+    },
+    "🚨 Incidentes": {
+      "selected": "page"
+    },
+    "📋 Eventos": {
+      "selected": "page"
+    },
+    "♥ Saúde": {
+      "selected": "page"
+    }
+  },
+  "fences": {
+    "Círculo": 201,
+    "Polígono": 201
+  },
+  "http": {
+    "auth/me": 401,
+    "auth/login": 200,
+    "runtime/environment": 200,
+    "dirijabem/users": 200,
+    "fleet/scores": 200,
+    "posicoes": 200,
+    "fleet/stats": 200,
+    "v1/vehicles": 200,
+    "geofences": 201,
+    "geofences/live-state": 200,
+    "fleet/events": 200,
+    "internal-notifications": 200,
+    "agent-runs": 200,
+    "agent-configurations/tools": 200,
+    "agent-configurations/agents": 200,
+    "agent-configurations": 200,
+    "analytics/operations": 200,
+    "analytics/behavior": 200,
+    "monitors": 200,
+    "incidents/classification-catalog": 200,
+    "incidents": 200,
+    "events/catalog": 200,
+    "events/stats": 200,
+    "health/integrations": 200
+  },
+  "js_errors": [],
+  "fence_rows": 2,
+  "commit": "c5f1601923898e39648f97494a15e3264691bf5f",
+  "environment": "Chromium, Flask e MariaDB descartável por socket local"
+}
