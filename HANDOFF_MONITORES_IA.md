@@ -1181,6 +1181,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 | 2026-11-27 | R8 | decisão NO-GO documentada | Checklist atualizado com evidências R6 e R7. Decisão permanece NO-GO porque exercício humano, RTO/RPO, acessibilidade manual, DAST/TLS, sandbox real, detecção representativa e gates de credenciais/aceites continuam pendentes. Relatório `docs/VALIDACAO_R8_2026-11-27.md`. Roteiro R7 pronto em `docs/EXERCICIO_OPERACIONAL_R7.md`; uma etapa de execução pendente, R7. |
 | 2026-11-28 | Escopo de testes | `GO` para testes controlados | Revisados sete itens com autorização explícita do proprietário. Suites atuais passaram: App 1 1/1 e build; App 2 98/98 e build; backend focado 49/49; npm audit frontend zero; pip-audit declarado zero; R7 isolado passou. Senhas não foram alteradas e ficam adiadas até implantação. Operação real e contato com proprietário de veículo continuam não autorizados. Evidência `docs/GO_TESTES_CONTROLADOS_2026-11-28.md`. |
 
+| 2026-12-10 | Pós-auditoria 1/6 · A01 | Checkpoint `03739f7` | Correlação comportamental usa vínculo ativo da fonte e a de cerca usa a empresa persistida. MariaDB isolado confirmou durabilidade, fusão, retry concorrente e ausência de duplicatas. 584 testes aprovados, 12 opt-in ignorados. Relatório `docs/VALIDACAO_A01_INCIDENTES_2026-12-10.md`. Próxima 2/6: ensaio com os dois simuladores e seletor Dirija Bem dinâmico. |
+
 ---
 
 ## Apêndice A — Endpoints

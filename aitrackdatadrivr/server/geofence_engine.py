@@ -650,7 +650,7 @@ def _store_observation(
             deferred, geofence_event_id,
         ))
         LOGGER.warning(
-            'Evento de cerca %s sem veículo canônico; incidente não criado', public_id,
+            'Evento de cerca %s sem incidente: %s', public_id, incident['reason'],
         )
     if incident['status'] != 'correlated':
         return {

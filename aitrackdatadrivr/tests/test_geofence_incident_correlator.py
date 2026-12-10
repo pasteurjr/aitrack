@@ -9,6 +9,7 @@ class FakeCursor:
     def __init__(
         self, incident_created=True, evidence_added=True, source='tracker',
         incident_exists=True, link_rowcount=1, linked_incident_id=77,
+        fence_tenant_id=7,
     ):
         self.incident_created = incident_created
         self.evidence_added = evidence_added
@@ -16,6 +17,7 @@ class FakeCursor:
         self.incident_exists = incident_exists
         self.link_rowcount = link_rowcount
         self.linked_incident_id = linked_incident_id
+        self.fence_tenant_id = fence_tenant_id
         self.statements = []
         self.rowcount = 0
         self.lastrowid = 501
@@ -25,7 +27,9 @@ class FakeCursor:
         self.statements.append((sql, params))
         normalized = ' '.join(sql.split())
         self._fetchone = None
-        if 'INSERT INTO monitoramento.incidents' in normalized:
+        if 'SELECT fence.tenant_id' in normalized and self.fence_tenant_id is not None:
+            self._fetchone = {'tenant_id': self.fence_tenant_id}
+        elif 'INSERT INTO monitoramento.incidents' in normalized:
             self.rowcount = 1 if self.incident_created else 0
         elif 'SELECT GET_LOCK' in normalized:
             self._fetchone = {'acquired': 1}
@@ -74,7 +78,7 @@ def geofence_event(**overrides):
 def test_creates_incident_and_links_full_geofence_evidence():
     cursor = FakeCursor()
 
-    result = correlate_geofence_event(cursor, geofence_event())
+    result = correlate_geofence_event(cursor, geofence_event(tenant_id=999))
 
     assert result == {
         'status': 'correlated',
@@ -90,6 +94,7 @@ def test_creates_incident_and_links_full_geofence_evidence():
     )
     assert incident_insert[1][1] == 12
     assert incident_insert[1][5] == 'critical'
+    assert incident_insert[1][-1] == 7
     timeline_insert = next(
         item for item in cursor.statements
         if 'INSERT INTO monitoramento.incident_timeline' in item[0]
@@ -165,6 +170,23 @@ def test_driver_without_unified_vehicle_keeps_event_without_incident():
 
     assert result == {'status': 'ignored', 'reason': 'vehicle_identity_not_found'}
     assert cursor.statements == []
+
+
+def test_missing_fence_assignment_or_geometry_preserves_event_without_incident():
+    cursor = FakeCursor(fence_tenant_id=None)
+    assert correlate_geofence_event(cursor, geofence_event()) == {
+        'status': 'ignored', 'reason': 'geofence_tenant_not_found',
+    }
+    assert len(cursor.statements) == 1
+
+
+def test_correlation_key_owned_by_another_tenant_does_not_link_geofence_event():
+    cursor = FakeCursor(incident_created=False, incident_exists=False)
+    assert correlate_geofence_event(cursor, geofence_event()) == {
+        'status': 'ignored', 'reason': 'incident_tenant_mismatch',
+    }
+    assert not any('incident_timeline' in sql or 'UPDATE monitoramento.geofence_events' in sql
+                   for sql, _ in cursor.statements)
 
 
 @pytest.mark.parametrize(

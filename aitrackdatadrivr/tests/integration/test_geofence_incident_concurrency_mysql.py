@@ -40,23 +40,26 @@ def test_same_geofence_evidence_is_correlated_once_under_concurrency():
     cursor = probe.cursor(dictionary=True)
     incident_id = None
     try:
-        cursor.execute(
-            'SELECT id FROM monitoramento.veiculos '
-            'WHERE ativo = TRUE AND merged_into_id IS NULL ORDER BY id LIMIT 1'
-        )
-        vehicle = cursor.fetchone()
-        if not vehicle:
-            pytest.skip('nenhum veículo canônico ativo disponível')
+        cursor.execute("""
+            SELECT a.vehicle_id, a.id AS assignment_id, g.id AS geofence_id,
+                   gv.id AS geometry_version_id
+              FROM monitoramento.geofence_assignments a
+              JOIN monitoramento.geofences g ON g.id = a.geofence_id
+              JOIN monitoramento.geofence_versions gv ON gv.geofence_id = g.id
+              JOIN monitoramento.tenants t ON t.id = g.tenant_id
+             WHERE a.target_type = 'vehicle' AND a.ativo = TRUE AND t.status = 'active'
+             ORDER BY a.id, gv.version_number DESC LIMIT 1
+        """)
+        assignment = cursor.fetchone()
+        if not assignment:
+            pytest.skip('nenhuma atribuição de cerca a veículo disponível')
         probe.commit()  # encerra o snapshot antes das transações concorrentes
         episode_id = str(uuid4())
         public_id = str(uuid4())
         payload = {
             'public_id': public_id,
-            'vehicle_id': vehicle['id'],
             'driver_id': None,
-            'assignment_id': 9_000_000,
-            'geofence_id': 9_000_001,
-            'geometry_version_id': 9_000_002,
+            **assignment,
             'source': 'tracker',
             'event_type': 'geofence_exit',
             'crossing_direction': 'inside_to_outside',

@@ -223,7 +223,7 @@ def save_event_to_db(
         persisted_event_id = cursor.lastrowid
 
         # O evento e seu incidente são gravados na mesma transação. Ausência de
-        # identidade unificada é tratada pelo correlacionador sem perder o evento.
+        # identidade ou de vínculo de empresa não impede a gravação do evento.
         correlation = correlate_episode(
             cursor,
             event,
@@ -255,6 +255,11 @@ def save_event_to_db(
         conn.commit()
         event['_persisted_event_id'] = persisted_event_id
         event['_incident_id'] = correlation.get('incident_id')
+        if correlation.get('reason'):
+            logger.info(
+                'Evento Tracker %s persistido sem incidente: %s',
+                persisted_event_id, correlation['reason'],
+            )
 
     except Exception as e:
         if conn:

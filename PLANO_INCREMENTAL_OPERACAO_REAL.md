@@ -1,12 +1,14 @@
 # Plano incremental para operação real
 
-**Atualizado em:** 28/11/2026 01:12 (`America/Sao_Paulo`)
+**Atualizado em:** 10/12/2026 14:55 (`America/Sao_Paulo`)
 
 **Checkpoint pré-R5:** `11bc9ec` — antes de testar agentes e barreiras de ação, em 26/11/2026.
 
 **Etapas da rodada anterior:** 74/74 concluídas
 
 **Etapas restantes:** 1 (R7). R8 foi concluída com decisão NO-GO. R6 automatizada passou, mas homologação humana com leitor de tela e nos fluxos autenticados continua pendente. R2 foi dispensada para testes; a exposição histórica permanece. R4 reprovou o score como gatilho único; R5 foi validada somente em simulação local.
+
+**Trabalho técnico após a auditoria:** etapa 1/6 validada em MariaDB isolado. Próxima etapa 2/6, ensaio com Tracker e Dirija Bem. Ver seção 9.
 
 **Estado do piloto:** **NO-GO** até resolver os gates registrados em `docs/DECISAO_PILOTO_CONTROLADO_2026-11-25.md`
 
@@ -172,7 +174,7 @@ Para cada linha concluída, substituir `Pendente` por um registro com:
 
 ## 6. Próxima execução
 
-**Rodada de avaliação anterior concluída: 74 de 74.** A rodada pós-74 mantém **6 tarefas a executar (R3–R8)**; R1 foi concluída e R2 foi dispensada pelo proprietário para este ambiente de testes, sem remediação da exposição.
+**Rodada de avaliação anterior concluída: 74 de 74.** Na rodada R1–R8, permanece o exercício humano de R7. A reavaliação R8 já ocorreu. O estado das validações e os limites estão na seção 7.
 
 A decisão do gate final foi **NO-GO**. O piloto não está liberado. A próxima execução está
 definida na seção 8 e as evidências de bloqueio na seção 7 e em
@@ -241,3 +243,18 @@ autenticados continua pendente e é gate antes do piloto. Próxima etapa 7/8 pre
 operação, reinício, rollback e recuperação. O preflight determinístico passou localmente, mas não
 substitui backup/restore, exercício humano ou metas RTO/RPO aprovadas; R4 permanece reprovada para score como gatilho único,
 R5 permanece restrita a simulação local, e o piloto segue NO-GO.
+
+## 9. Trabalho técnico após a auditoria
+
+A [auditoria de 28/11/2026](docs/AUDITORIA_ESTADO_AITRACK_2026-11-28.md) definiu seis etapas técnicas. Elas complementam as rodadas 74 e R1–R8.
+
+| Etapa | Descrição | Resultado esperado | Resultado obtido |
+|---|---|---|---|
+| 1/6 | Corrigir a persistência de incidentes. | Gravar empresa de origem verificada, preservar eventos Tracker sem vínculo, correlacionar saída de cerca e repetir evidência sem duplicação. | **Validada em MariaDB isolado em 10/12/2026.** Tracker preservou 2 eventos/2 scores. Tracker e Dirija Bem fundiram 2 evidências de comportamento quando associadas à mesma empresa. Uma correlação de cerca retida foi recuperada uma vez por dois workers concorrentes. Três eventos de cerca das duas fontes ficaram em dois incidentes. Backend 584 aprovados e 12 opt-in ignorados. Checkpoint `03739f7`. [Relatório](docs/VALIDACAO_A01_INCIDENTES_2026-12-10.md). |
+| 2/6 | Fechar o ciclo dos dois simuladores e retirar a lista fixa Dirija Bem. | Provocar posições, viagem, evento e cerca com origem correta, persistência e consulta pela API e tela. | **Próxima.** O teste A01 chamou diretamente o contrato de comportamento Dirija Bem. A ingestão automática e o seletor dinâmico exigem validação própria. |
+| 3/6 | Ligar o agente ao incidente e validar uma ação local. | Demonstrar job, decisão, autorização e recibo simulado, com revisão humana, fallback e idempotência. | Pendente. |
+| 4/6 | Completar o ambiente de homologação. | Cobrir escopo por empresa, permissões e acessibilidade nos fluxos reais de homologação. | Pendente. |
+| 5/6 | Exercitar R7 com a equipe e medir detecção. | Registrar resultados com operadores e supervisor e revisar taxas por fonte/classe. | Pendente. |
+| 6/6 | Reavaliar o GO para frota real. | Analisar indicadores, suporte, autorização dos canais e gates de implantação. | Pendente. |
+
+**Saldo técnico após a auditoria:** cinco etapas. O exercício formal de R7 permanece em aberto e o piloto real segue NO-GO.

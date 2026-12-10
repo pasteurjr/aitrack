@@ -45,7 +45,7 @@ def _event_timestamp(value):
     raise ValueError('timestamp do episódio é obrigatório')
 
 
-def _resolve_vehicle(cursor, event: Dict, source: str) -> Optional[Dict]:
+def _find_vehicles(cursor, event: Dict, source: str) -> list[Dict]:
     if source == 'tracker':
         identity = str(event.get('device_id') or '').strip()
         if not identity:
@@ -86,12 +86,42 @@ def _resolve_vehicle(cursor, event: Dict, source: str) -> Optional[Dict]:
              LIMIT 2
         """, params)
 
-    rows = cursor.fetchall()
-    if not rows:
-        return None
-    if len(rows) > 1:
-        raise ValueError('Identidade veicular ambígua')
-    return rows[0]
+    return cursor.fetchall()
+
+
+def _behavior_tenant(cursor, source: str, vehicle: Dict) -> Optional[int]:
+    identity_type, identity = (
+        ('device_id', vehicle['device_id']) if source == 'tracker'
+        else ('user_id', str(vehicle['codusu']))
+    )
+    cursor.execute("""
+        SELECT binding.tenant_id
+          FROM monitoramento.tenant_source_bindings binding
+          JOIN monitoramento.tenants tenant ON tenant.id = binding.tenant_id
+         WHERE binding.source_code = %s AND binding.external_type = %s
+           AND binding.external_value = %s AND binding.status = 'active'
+           AND tenant.status = 'active'
+         LOCK IN SHARE MODE
+    """, (source, identity_type, identity))
+    row = cursor.fetchone()
+    return row['tenant_id'] if row else None
+
+
+def _geofence_tenant(cursor, event: Dict) -> Optional[int]:
+    # Uma atribuição arquivada ainda pode ter eventos válidos aguardando retry.
+    cursor.execute("""
+        SELECT fence.tenant_id
+          FROM monitoramento.geofences fence
+          JOIN monitoramento.geofence_assignments assignment
+            ON assignment.geofence_id = fence.id
+          JOIN monitoramento.geofence_versions geometry
+            ON geometry.geofence_id = fence.id
+          JOIN monitoramento.tenants tenant ON tenant.id = fence.tenant_id
+         WHERE fence.id = %s AND assignment.id = %s AND geometry.id = %s
+           AND tenant.status = 'active'
+    """, (event['geofence_id'], event['assignment_id'], event['geometry_version_id']))
+    row = cursor.fetchone()
+    return row['tenant_id'] if row else None
 
 
 def correlate_episode(
@@ -117,9 +147,15 @@ def correlate_episode(
     if severity not in VALID_SEVERITIES:
         raise ValueError('severity do episódio inválida')
 
-    vehicle = _resolve_vehicle(cursor, event, source)
-    if vehicle is None:
+    vehicles = _find_vehicles(cursor, event, source)
+    if not vehicles:
         return {'status': 'ignored', 'reason': 'vehicle_identity_not_found'}
+    if len(vehicles) != 1:
+        return {'status': 'ignored', 'reason': 'vehicle_identity_ambiguous'}
+    vehicle = vehicles[0]
+    tenant_id = _behavior_tenant(cursor, source, vehicle)
+    if tenant_id is None:
+        return {'status': 'ignored', 'reason': 'source_tenant_not_found'}
 
     observed_at = _event_timestamp(event.get('timestamp'))
     correlation_group = str(event.get('correlation_group') or episode_id).strip()
@@ -136,25 +172,25 @@ def correlate_episode(
             (correlation_key, vehicle_id, origin_episode_id, incident_type,
              title, summary, status, severity, risk_score, primary_source,
              latitude, longitude, position_observed_at, context_snapshot,
-             opened_at, sla_due_at, event_count)
+             opened_at, sla_due_at, tenant_id, event_count)
         VALUES (%s, %s, %s, %s, %s, %s, 'new', %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, 0)
+                %s, %s, %s, %s, %s, %s, %s, 0)
         ON DUPLICATE KEY UPDATE correlation_key = VALUES(correlation_key)
     """, (
         correlation_key, vehicle['id'], stored_episode_id, event_type, title,
         f'Episódio {event_type} recebido de {source}.', severity, risk_score, source,
         event.get('lat'), event.get('lon'), observed_at, context_snapshot, observed_at,
-        deadline_for(severity),
+        deadline_for(severity), tenant_id,
     ))
     incident_created = cursor.rowcount == 1
     cursor.execute(
         'SELECT id, primary_source FROM monitoramento.incidents '
-        'WHERE correlation_key = %s FOR UPDATE',
-        (correlation_key,),
+        'WHERE correlation_key = %s AND tenant_id = %s FOR UPDATE',
+        (correlation_key, tenant_id),
     )
     incident = cursor.fetchone()
     if not incident:
-        raise RuntimeError('Incidente correlacionado não foi localizado')
+        return {'status': 'ignored', 'reason': 'incident_tenant_mismatch'}
 
     source_record_ref = event.get('source_record_id')
     if source_record_ref is None and source == 'tracker':
@@ -266,6 +302,10 @@ def correlate_geofence_event(cursor, event: Dict) -> Dict:
     if not isinstance(vehicle_id, int) or isinstance(vehicle_id, bool) or vehicle_id <= 0:
         raise ValueError('vehicle_id canônico deve ser inteiro positivo')
 
+    tenant_id = _geofence_tenant(cursor, event)
+    if tenant_id is None:
+        return {'status': 'ignored', 'reason': 'geofence_tenant_not_found'}
+
     observed_at = _event_timestamp(event['observed_at'])
     source = event['source']
     public_id = str(event['public_id']).strip()
@@ -290,8 +330,8 @@ def correlate_geofence_event(cursor, event: Dict) -> Dict:
         if not violation:
             cursor.execute(
                 'SELECT id, primary_source FROM monitoramento.incidents '
-                'WHERE correlation_key = %s FOR UPDATE',
-                (correlation_key,),
+                'WHERE correlation_key = %s AND tenant_id = %s FOR UPDATE',
+                (correlation_key, tenant_id),
             )
             incident = cursor.fetchone()
             if not incident:
@@ -304,30 +344,30 @@ def correlate_geofence_event(cursor, event: Dict) -> Dict:
                 (correlation_key, vehicle_id, origin_episode_id, incident_type,
                  title, summary, status, severity, primary_source, driver_ref,
                  latitude, longitude, position_observed_at, context_snapshot,
-                 opened_at, sla_due_at, event_count)
+                 opened_at, sla_due_at, tenant_id, event_count)
             VALUES (%s, %s, %s, 'geofence_violation', %s, %s, 'new', %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s, 0)
+                    %s, %s, %s, %s, %s, %s, %s, %s, 0)
             ON DUPLICATE KEY UPDATE correlation_key = VALUES(correlation_key)
         """, (
             correlation_key, vehicle_id, violation_episode_id[:64], title, summary,
             severity, source,
             str(event.get('driver_id')) if event.get('driver_id') else None,
             event.get('latitude'), event.get('longitude'), observed_at,
-            context_snapshot, observed_at, deadline_for(severity),
+            context_snapshot, observed_at, deadline_for(severity), tenant_id,
         ))
         incident_created = cursor.rowcount == 1
         if violation:
             cursor.execute(
                 'SELECT id, primary_source FROM monitoramento.incidents '
-                'WHERE correlation_key = %s FOR UPDATE',
-                (correlation_key,),
+                'WHERE correlation_key = %s AND tenant_id = %s FOR UPDATE',
+                (correlation_key, tenant_id),
             )
             incident = cursor.fetchone()
     finally:
         cursor.execute('SELECT RELEASE_LOCK(%s) AS released', (advisory_lock,))
         cursor.fetchone()
     if not incident:
-        raise RuntimeError('Incidente de cerca correlacionado não foi localizado')
+        return {'status': 'ignored', 'reason': 'incident_tenant_mismatch'}
 
     idempotency_key = _bounded_key(
         f'incident:{incident["id"]}:geofence', public_id, 150,

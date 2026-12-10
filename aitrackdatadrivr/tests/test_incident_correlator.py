@@ -12,6 +12,8 @@ class FakeCursor:
         incident_created=True,
         evidence_added=True,
         incident_source='tracker',
+        tenant_id=7,
+        incident_visible=True,
     ):
         self.vehicle = vehicle if vehicle is not None else {
             'id': 12, 'device_id': 'SIM-1', 'codusu': 614,
@@ -19,6 +21,8 @@ class FakeCursor:
         self.incident_created = incident_created
         self.evidence_added = evidence_added
         self.incident_source = incident_source
+        self.tenant_id = tenant_id
+        self.incident_visible = incident_visible
         self.statements = []
         self.rowcount = 0
         self._fetchone = None
@@ -33,11 +37,18 @@ class FakeCursor:
             'FROM monitoramento.veiculo_identidades' in normalized
             or 'FROM monitoramento.motorista_identidades' in normalized
         ):
-            self._fetchall = [] if self.vehicle is False else [self.vehicle]
+            self._fetchall = (
+                self.vehicle if isinstance(self.vehicle, list)
+                else [self.vehicle] if self.vehicle else []
+            )
+        elif 'FROM monitoramento.tenant_source_bindings' in normalized:
+            if self.tenant_id is not None:
+                self._fetchone = {'tenant_id': self.tenant_id}
         elif 'INSERT INTO monitoramento.incidents' in normalized:
             self.rowcount = 1 if self.incident_created else 0
         elif 'SELECT id, primary_source FROM monitoramento.incidents' in normalized:
-            self._fetchone = {'id': 44, 'primary_source': self.incident_source}
+            if self.incident_visible:
+                self._fetchone = {'id': 44, 'primary_source': self.incident_source}
         elif 'INSERT INTO monitoramento.incident_timeline' in normalized:
             self.rowcount = 1 if self.evidence_added else 0
         elif 'UPDATE monitoramento.incidents' in normalized:
@@ -69,7 +80,8 @@ def tracker_event(**overrides):
 def test_creates_incident_and_auditable_tracker_evidence():
     cursor = FakeCursor()
 
-    result = correlate_episode(cursor, tracker_event(), tracker_event_id=900, score_after=82.5)
+    result = correlate_episode(cursor, tracker_event(tenant_id=999),
+                               tracker_event_id=900, score_after=82.5)
 
     assert result == {
         'status': 'correlated',
@@ -84,6 +96,7 @@ def test_creates_incident_and_auditable_tracker_evidence():
     )
     assert incident_insert[1][1] == 12
     assert incident_insert[1][7] == 17.5
+    assert incident_insert[1][-1] == 7
     timeline_insert = next(
         item for item in cursor.statements
         if 'INSERT INTO monitoramento.incident_timeline' in item[0]
@@ -146,6 +159,23 @@ def test_missing_unified_identity_is_ignored_without_partial_incident():
         'INSERT INTO monitoramento.incidents' in sql
         for sql, _params in cursor.statements
     )
+
+
+@pytest.mark.parametrize(('cursor', 'reason'), [
+    (FakeCursor(vehicle=[{'id': 12}, {'id': 13}]), 'vehicle_identity_ambiguous'),
+    (FakeCursor(tenant_id=None), 'source_tenant_not_found'),
+])
+def test_unresolved_owner_leaves_the_source_event_without_an_incident(cursor, reason):
+    assert correlate_episode(cursor, tracker_event()) == {'status': 'ignored', 'reason': reason}
+    assert not any('INSERT INTO monitoramento.incidents' in sql for sql, _ in cursor.statements)
+
+
+def test_correlation_key_owned_by_another_tenant_does_not_receive_evidence():
+    cursor = FakeCursor(incident_created=False, incident_visible=False)
+    assert correlate_episode(cursor, tracker_event()) == {
+        'status': 'ignored', 'reason': 'incident_tenant_mismatch',
+    }
+    assert not any('incident_timeline' in sql for sql, _ in cursor.statements)
 
 
 def test_legacy_event_without_episode_is_ignored_before_database_access():
