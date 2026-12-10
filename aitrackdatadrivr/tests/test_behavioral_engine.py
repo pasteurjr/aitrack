@@ -405,6 +405,46 @@ def test_persisted_state_restores_events_score_and_detector_without_duplicates()
     assert engine.vehicle_scores['SIM-1'] == 95.5
 
 
+def test_restore_persisted_state_uses_configured_database(monkeypatch):
+    class FakeCursor:
+        def __init__(self):
+            self.calls = 0
+
+        def execute(self, _sql, _params=None):
+            pass
+
+        def fetchall(self):
+            self.calls += 1
+            return []
+
+        def close(self):
+            pass
+
+    class FakeConnection:
+        def __init__(self):
+            self.fake_cursor = FakeCursor()
+
+        def cursor(self, dictionary=False):
+            return self.fake_cursor
+
+        def close(self):
+            pass
+
+    connection = FakeConnection()
+    received = {}
+
+    def connect(**config):
+        received.update(config)
+        return connection
+
+    monkeypatch.setattr(engine.mysql.connector, 'connect', connect)
+    monkeypatch.setattr(engine, 'database_config', lambda: {'database': 'tracker'})
+
+    assert engine.restore_persisted_state() == {'scores': 0, 'events': 0}
+    assert received == {'database': 'tracker'}
+    assert connection.fake_cursor.calls == 2
+
+
 def test_score_counts_each_episode_only_once():
     engine.reset_all()
     now = datetime(2026, 11, 6, 12, 0)

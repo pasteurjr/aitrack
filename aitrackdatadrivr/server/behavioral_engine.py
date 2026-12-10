@@ -326,7 +326,7 @@ def restore_persisted_state() -> Dict:
     conn = None
     cursor = None
     try:
-        conn = mysql.connector.connect(**DB_CONFIG)
+        conn = mysql.connector.connect(**database_config())
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
             SELECT device_id, score
@@ -375,7 +375,7 @@ def get_veicod_from_device_id(device_id: str) -> Optional[int]:
         VEICOD ou None se não encontrado
     """
     try:
-        conn = mysql.connector.connect(**DB_CONFIG)
+        conn = mysql.connector.connect(**database_config())
         cursor = conn.cursor(dictionary=True)
         cursor.execute("SELECT VEICOD FROM veiculos WHERE VEI_DEVICE_ID = %s", (device_id,))
         result = cursor.fetchone()
