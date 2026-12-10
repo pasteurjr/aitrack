@@ -105,7 +105,7 @@ class VirtualDriver:
             cursor.close()
             conn.close()
 
-    def emit_next_point(self):
+    def emit_next_point(self, observed_at=None):
         """Emite próximo ponto GPS da viagem atual"""
         if not self.current_trip or self.current_point_index >= len(self.current_points):
             return False
@@ -119,9 +119,10 @@ class VirtualDriver:
         try:
             cursor.execute("""
                 INSERT INTO localizacaodados (CODVIA, DATAHORA, coords, VELATU, ACELLINATU, VARDIRATU)
-                VALUES (%s, NOW(), ST_PointFromText('POINT(%s %s)'), %s, %s, %s)
+                VALUES (%s, COALESCE(%s, NOW()), ST_PointFromText('POINT(%s %s)'), %s, %s, %s)
             """, (
                 self.current_codvia,
+                observed_at,
                 point['coords'][0],  # lon
                 point['coords'][1],  # lat
                 point['VELATU'],

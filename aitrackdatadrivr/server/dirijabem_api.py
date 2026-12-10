@@ -3,27 +3,18 @@ Dirijabem REST API
 Endpoints for trip replay management
 """
 
+import logging
+
 from flask import Blueprint, jsonify, request
 import mysql.connector
 from dirijabem_simulator import get_replay_manager
 from .db_config import database_config
+from .tenant_scope import current_tenant_id
 
 # Create blueprint
 dirijabem_bp = Blueprint('dirijabem', __name__, url_prefix='/api/dirijabem')
 
-# Top 10 users
-USERS = [
-    {"codusu": 1, "name": "Pasteur Jr."},
-    {"codusu": 614, "name": "Pssteur 2"},
-    {"codusu": 17, "name": "daniela pereira"},
-    {"codusu": 411, "name": "dani"},
-    {"codusu": 21, "name": "Bruno Gomes Marques"},
-    {"codusu": 239, "name": "Reginaldo"},
-    {"codusu": 617, "name": "William"},
-    {"codusu": 608, "name": "Eudes"},
-    {"codusu": 36, "name": "Gabriela"},
-    {"codusu": 70, "name": "larissapimenta"}
-]
+LOGGER = logging.getLogger(__name__)
 
 def get_db_connection():
     """Get database connection"""
@@ -31,8 +22,29 @@ def get_db_connection():
 
 @dirijabem_bp.route('/users', methods=['GET'])
 def get_users():
-    """Returns list of top 10 users"""
-    return jsonify(USERS)
+    """Lista identidades Dirija Bem habilitadas para a empresa da sessão."""
+    tenant_id = current_tenant_id()
+    try:
+        with get_db_connection() as conn, conn.cursor(dictionary=True) as cursor:
+            cursor.execute("""
+                SELECT u.CODUSU AS codusu,
+                       COALESCE(NULLIF(TRIM(u.NOMUSU), ''), CONCAT('Motorista ', u.CODUSU)) AS name
+                  FROM monitoramento.tenant_source_bindings b
+                  JOIN monitoramento.motorista_identidades i
+                    ON i.fonte_codigo = 'dirijabem' AND i.tipo_identidade = 'user_id'
+                   AND i.valor_externo = b.external_value AND i.ativo = TRUE
+                  JOIN monitoramento.motoristas m ON m.id = i.driver_id AND m.ativo = TRUE
+                  JOIN dirijabem.usuario u
+                    ON u.CODUSU = CAST(b.external_value AS UNSIGNED)
+                 WHERE b.tenant_id = %s AND b.source_code = 'dirijabem'
+                   AND b.external_type = 'user_id' AND b.status = 'active'
+                   AND b.external_value REGEXP '^[1-9][0-9]{0,9}$'
+                 ORDER BY name, codusu
+            """, (tenant_id,))
+            return jsonify(cursor.fetchall())
+    except mysql.connector.Error:
+        LOGGER.exception('Falha ao consultar motoristas Dirija Bem')
+        return jsonify({'code': 'DIRIJABEM_DIRECTORY_UNAVAILABLE'}), 503
 
 @dirijabem_bp.route('/user/<int:codusu>/start', methods=['POST'])
 def start_user_trip(codusu):

@@ -108,6 +108,8 @@ def save_location(data, addr):
         lon = data.get('longitude')
         lat = data.get('latitude')
         timestamp = data.get('timestamp')
+        if isinstance(timestamp, str):
+            timestamp = datetime.fromisoformat(timestamp)
         speed = data.get('speed')
         altitude = data.get('altitude')
         heading = data.get('heading')

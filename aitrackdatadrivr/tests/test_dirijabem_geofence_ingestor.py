@@ -1,4 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+
+import pytest
 
 from server import dirijabem_geofence_ingestor as ingestor
 from server.dirijabem_geofence_ingestor import rewind_start
@@ -27,11 +29,13 @@ class FakeCursor:
                     'position_id': 101, 'observed_at': datetime(2026, 1, 1),
                     'longitude': -46.6, 'latitude': -23.5,
                     'user_id': 1, 'plate': 'TESTE',
+                    'recent_sample': False,
                 },
                 {
                     'position_id': 102, 'observed_at': datetime(2026, 1, 1),
                     'longitude': -46.6, 'latitude': -23.5,
                     'user_id': 1, 'plate': 'TESTE',
+                    'recent_sample': False,
                 },
             ]
         elif 'SELECT attempts FROM monitoramento.source_ingestion_failures' in normalized:
@@ -97,3 +101,31 @@ def test_poll_quarantines_after_retry_limit(monkeypatch):
     statements = [sql for sql, _params in connection.cursor_instance.statements]
     assert any("SET status = 'quarantined'" in sql for sql in statements)
     assert any('source_position_receipts' in sql for sql in statements)
+
+
+@pytest.mark.parametrize(('previous', 'current', 'seconds', 'recent', 'expected'), [
+    (60, 25, 2, True, 'harsh_brake'),
+    (25, 45, 2, True, 'harsh_accel'),
+    (60, 57, 1, True, None),
+    (60, 25, 0, True, None),
+    (60, 25, 11, True, None),
+    (60, 25, 2, False, None),
+    (None, 25, 2, True, None),
+    (float('nan'), 25, 2, True, None),
+])
+def test_dirijabem_velocity_delta_respects_elapsed_time_and_skips_noise(
+    previous, current, seconds, recent, expected,
+):
+    now = datetime(2026, 12, 10, 12)
+    result = ingestor._behavior_event({
+        'recent_sample': recent, 'observed_at': now, 'speed_kmh': current,
+        'previous_at': now - timedelta(seconds=seconds), 'previous_speed_kmh': previous,
+        'position_id': 10, 'trip_id': 5, 'user_id': 50, 'plate': 'SIMD99',
+        'longitude': -46.63, 'latitude': -23.55,
+    })
+    if expected is None:
+        assert result is None
+    else:
+        assert result['type'] == expected
+        assert result['episode_id'] == f'dirijabem:10:{expected}'
+        assert result['source_record_id'] == 10

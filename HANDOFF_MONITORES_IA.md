@@ -1183,6 +1183,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-10 | Pós-auditoria 1/6 · A01 | Checkpoint `03739f7` | Correlação comportamental usa vínculo ativo da fonte e a de cerca usa a empresa persistida. MariaDB isolado confirmou durabilidade, fusão, retry concorrente e ausência de duplicatas. 584 testes aprovados, 12 opt-in ignorados. Relatório `docs/VALIDACAO_A01_INCIDENTES_2026-12-10.md`. Próxima 2/6: ensaio com os dois simuladores e seletor Dirija Bem dinâmico. |
 
+| 2026-12-10 | Pós-auditoria 2/6 · Ensaio dos simuladores | Checkpoint `ed29211` | Tracker TCP e Dirija Bem com viagem ativa geraram cinco incidentes de comportamento e cerca. Diretório dinâmico por empresa e rota visível em Chromium. 593 testes backend, 98 App 2 e build aprovados. Evidência `docs/VALIDACAO_SIMULADORES_2_DE_6_2026-12-10.md`. Próxima 3/6: agente e ação simulada. |
+
 ---
 
 ## Apêndice A — Endpoints

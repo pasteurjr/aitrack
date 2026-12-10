@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncDataState from './AsyncDataState';
+import { useAuth } from './AuthGate';
 import UnifiedFleetPanel from './UnifiedFleetPanel';
 import type { UnifiedFleetItem } from './UnifiedFleetPanel';
 import { dirijabemService, fleetService, trackerService, unifiedVehicleService } from '../services/apiService';
@@ -45,6 +46,9 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
     const [allVehicles, setAllVehicles] = useState<VehicleScores>({});
     const [trackerVehicles, setTrackerVehicles] = useState<TrackerVehicle[]>([]);
     const [dirijabemUsers, setDirijabemUsers] = useState<DirijabemUser[]>([]);
+    const [dirijabemDirectory, setDirijabemDirectory] = useState<'loading' | 'ready' | 'error'>('loading');
+    const [replayState, setReplayState] = useState<'idle' | 'starting' | 'error'>('idle');
+    const auth = useAuth();
     const [unifiedVehicles, setUnifiedVehicles] = useState<UnifiedVehicleDTO[]>([]);
     const [unifiedLoading, setUnifiedLoading] = useState(true);
     const [unifiedError, setUnifiedError] = useState(false);
@@ -73,19 +77,18 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
         return () => clearInterval(intervalId);
     }, []);
 
-    // Buscar usuários DIRIJABEM
-    useEffect(() => {
-        const fetchDirijabemUsers = async () => {
-            try {
-                const response = await dirijabemService.getUsers<DirijabemUser[]>();
-                setDirijabemUsers(response.data);
-            } catch (error) {
-                console.error('Erro ao buscar usuários DIRIJABEM:', error);
-            }
-        };
-
-        fetchDirijabemUsers();
+    const fetchDirijabemUsers = useCallback(async () => {
+        setDirijabemDirectory('loading');
+        try {
+            const response = await dirijabemService.getUsers<DirijabemUser[]>();
+            setDirijabemUsers(response.data);
+            setDirijabemDirectory('ready');
+        } catch {
+            setDirijabemDirectory('error');
+        }
     }, []);
+
+    useEffect(() => { void fetchDirijabemUsers(); }, [fetchDirijabemUsers]);
 
     const fetchData = useCallback(async () => {
         try {
@@ -162,24 +165,21 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
         onVehicleSelect(deviceId);
     };
 
-    const handleDirijabemSelect = async (event: React.ChangeEvent<HTMLSelectElement>) => {
-        const userId = event.target.value ? parseInt(event.target.value) : null;
+    const handleDirijabemSelect = (event: React.ChangeEvent<HTMLSelectElement>) => {
+        const userId = event.target.value ? Number(event.target.value) : null;
+        setReplayState('idle');
+        if (userId !== null) onVehicleSelect(null);
+        onUserSelect(userId);
+    };
 
-        console.log('[DIRIJABEM] Usuário selecionado:', userId);
-
-        if (userId) {
-            try {
-                // Start/resume trip for selected user
-                console.log('[DIRIJABEM] Iniciando viagem para usuário:', userId);
-                const response = await dirijabemService.startUserTrip(userId);
-                console.log('[DIRIJABEM] Resposta do servidor:', response.data);
-                onVehicleSelect(null);
-                onUserSelect(userId);
-            } catch (error) {
-                console.error('[DIRIJABEM] Erro ao iniciar viagem:', error);
-            }
-        } else {
-            onUserSelect(null);
+    const startDirijabemReplay = async () => {
+        if (selectedUserId === null || replayState === 'starting') return;
+        setReplayState('starting');
+        try {
+            await dirijabemService.startUserTrip(selectedUserId);
+            setReplayState('idle');
+        } catch {
+            setReplayState('error');
         }
     };
 
@@ -282,6 +282,7 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
                     style={styles.select}
                     value={selectedUserId?.toString() || ''}
                     onChange={handleDirijabemSelect}
+                    disabled={dirijabemDirectory !== 'ready' || replayState === 'starting'}
                 >
                     <option value="">Selecione usuário...</option>
                     {dirijabemUsers.map(user => (
@@ -290,6 +291,28 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
                         </option>
                     ))}
                 </select>
+                {dirijabemDirectory === 'loading' && (
+                    <AsyncDataState variant="loading" compact message="Consultando motoristas Dirija Bem..." />
+                )}
+                {dirijabemDirectory === 'error' && (
+                    <AsyncDataState variant="error" compact
+                        message="Não foi possível carregar os motoristas Dirija Bem."
+                        onRetry={fetchDirijabemUsers} />
+                )}
+                {dirijabemDirectory === 'ready' && dirijabemUsers.length === 0 && (
+                    <AsyncDataState variant="empty" compact message="Nenhum motorista Dirija Bem vinculado." />
+                )}
+                {auth?.permissions.includes('platform.admin') && selectedUserId !== null
+                    && dirijabemDirectory === 'ready'
+                    && dirijabemUsers.some(user => user.codusu === selectedUserId) && (
+                    <button type="button" style={styles.replayButton}
+                        disabled={replayState === 'starting'} onClick={startDirijabemReplay}>
+                        {replayState === 'starting' ? 'Iniciando replay…' : 'Iniciar replay'}
+                    </button>
+                )}
+                {replayState === 'error' && (
+                    <AsyncDataState variant="error" compact message="Não foi possível iniciar o replay Dirija Bem." />
+                )}
             </div>
 
             {/* KPI Cards */}
@@ -302,7 +325,7 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
                 </div>
 
                 <div style={styles.kpiCard}>
-                    <div style={styles.kpiLabel}>Eventos Hoje</div>
+                    <div style={styles.kpiLabel}>Eventos Tracker Hoje</div>
                     <div style={styles.kpiValue}>{stats.events_today}</div>
                 </div>
 
@@ -418,6 +441,15 @@ const styles: { [key: string]: React.CSSProperties } = {
         border: '1px solid #4b5563',
         borderRadius: '6px',
         fontSize: '14px',
+        cursor: 'pointer',
+    },
+    replayButton: {
+        marginTop: '8px',
+        padding: '6px 10px',
+        backgroundColor: '#374151',
+        color: '#f3f4f6',
+        border: '1px solid #6b7280',
+        borderRadius: '6px',
         cursor: 'pointer',
     },
     kpiContainer: {
