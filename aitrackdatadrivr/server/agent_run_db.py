@@ -8,6 +8,8 @@ from .monitor_db import get_connection
 from .agent_decision_schema import SCHEMA_VERSION, canonical_decision
 from .agent_autonomy import authorize_decision
 from .agent_evidence import build_provenance
+from .agent_dispatch import AUTOMATIC_JOB_SUFFIX, simulation_enabled
+from .tenant_scope import current_tenant_id
 
 
 FINAL_STATUSES = {'succeeded', 'failed', 'timed_out', 'cancelled'}
@@ -119,6 +121,13 @@ def list_runs(agent_key: Optional[str] = None, status: Optional[str] = None,
     if not 1 <= limit <= 200:
         raise AgentRunError('limit deve estar entre 1 e 200')
     clauses, params = [], []
+    tenant_id = current_tenant_id(required=False)
+    if tenant_id is not None:
+        clauses.append('a.tenant_id=%s'); params.append(tenant_id)
+        clauses.append(
+            '(r.incident_id IS NULL OR EXISTS (SELECT 1 FROM monitoramento.incidents i '
+            'WHERE i.id=r.incident_id AND i.tenant_id=a.tenant_id))'
+        )
     if agent_key:
         clauses.append('a.agent_key=%s'); params.append(agent_key)
     if status:
@@ -172,6 +181,9 @@ def create_run(agent_key: str, payload: Dict) -> Dict:
         config = cursor.fetchone()
         if not config:
             raise LookupError('Agente não possui configuração ativa')
+        expected_config = payload.get('expected_config_version_id')
+        if expected_config is not None and config['config_id'] != expected_config:
+            raise AgentRunConflict('A configuração mudou durante a preparação da análise')
         cursor.execute(
             "SELECT * FROM monitoramento.agent_runs WHERE agent_id=%s "
             "AND idempotency_key=%s FOR UPDATE",
@@ -206,6 +218,45 @@ def create_run(agent_key: str, payload: Dict) -> Dict:
         cursor.close(); conn.close()
 
 
+def _lock_automatic_job(cursor, run, lease):
+    job_id, worker_id = lease
+    cursor.execute("""
+        SELECT id FROM monitoramento.agent_analysis_jobs
+         WHERE id=%s AND agent_id=%s AND incident_id=%s AND status='claimed'
+           AND claimed_by=%s AND attempt_count=%s AND lease_expires_at>=CURRENT_TIMESTAMP(6)
+           AND idempotency_key=CONCAT('incident:',incident_id,%s)
+         FOR UPDATE
+    """, (job_id, run['agent_id'], run['incident_id'], worker_id, run['attempt_number'],
+          AUTOMATIC_JOB_SUFFIX))
+    if cursor.fetchone() is None:
+        raise AgentRunConflict('A reserva da análise não está mais válida')
+    return job_id
+
+
+def _automatic_safety_context(cursor, run):
+    if not simulation_enabled():
+        return None
+    cursor.execute("""
+        SELECT i.severity, i.status, COALESCE(c.control_state,'active') control_state
+          FROM monitoramento.incidents i
+          JOIN monitoramento.tenants tenant ON tenant.id=i.tenant_id AND tenant.status='active'
+          JOIN monitoramento.agent_definitions a
+            ON a.id=%s AND a.tenant_id=i.tenant_id AND a.lifecycle_status='active'
+          JOIN monitoramento.monitores m ON m.id=a.monitor_id AND m.ativo=TRUE
+          JOIN monitoramento.agent_config_versions v
+            ON v.id=%s AND v.agent_id=a.id AND v.status='active'
+          JOIN monitoramento.agent_autonomy_policies p
+            ON p.config_version_id=v.id AND p.execution_mode='simulation'
+          LEFT JOIN monitoramento.agent_incident_controls c ON c.incident_id=i.id
+         WHERE i.id=%s
+         FOR UPDATE
+    """, (run['agent_id'], run['config_version_id'], run['incident_id']))
+    row = cursor.fetchone()
+    if not row or row['status'] in {'resolved', 'closed'} or row['control_state'] != 'active':
+        return None
+    return {'severity': row['severity']}
+
+
 def finish_run(public_id: str, payload: Dict) -> Dict:
     target = str(payload.get('status') or '').strip().lower()
     expected_version = payload.get('expected_version')
@@ -233,14 +284,25 @@ def finish_run(public_id: str, payload: Dict) -> Dict:
             raise LookupError('Execução não encontrada')
         if int(run['version']) != expected_version:
             raise AgentRunConflict('Versão da execução foi alterada')
+        job_id = None
+        if payload.get('analysis_lease') is not None:
+            job_id = _lock_automatic_job(cursor, run, payload['analysis_lease'])
+            safety_context = _automatic_safety_context(cursor, run)
+            if safety_context is None:
+                target, decision = 'cancelled', None
+                output = {'cancelled_reason': 'INCIDENT_OR_CONFIGURATION_NOT_ELIGIBLE'}
+        else:
+            safety_context = _trusted_safety_context(run.get('input_json')) if target == 'succeeded' else None
         plan_completion(run['status'], target, decision, error_code)
         authorization = None
         provenance = None
         if target == 'succeeded':
             authorization = authorize_decision(
                 run['config_version_id'], decision,
-                safety_context=_trusted_safety_context(run.get('input_json')),
+                safety_context=safety_context,
             )
+            if job_id is not None and authorization['execution_mode'] != 'simulation':
+                raise AgentRunConflict('Análise automática exige política de simulação')
             provenance = build_provenance(decision,json.loads(run['context_json']))
         cursor.execute(
             "UPDATE monitoramento.agent_runs SET status=%s,version=%s,output_json=%s,"
@@ -285,6 +347,16 @@ def finish_run(public_id: str, payload: Dict) -> Dict:
                     "INSERT INTO monitoramento.agent_simulated_actions "
                     "(decision_id,action_index,action_type,priority,rationale,authorization_json) "
                     "VALUES(%s,%s,%s,%s,%s,%s)",simulated)
+        if job_id is not None:
+            # Recibo e conclusão são atômicos: uma queda não cria outro recibo
+            # para um job que já teve decisão persistida.
+            cursor.execute("""
+                UPDATE monitoramento.agent_analysis_jobs
+                   SET status='completed',run_id=%s,completed_at=CURRENT_TIMESTAMP(6),
+                       claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,
+                       last_error_code=NULL,last_error_message=NULL
+                 WHERE id=%s
+            """, (run['id'], job_id))
         cursor.execute('SELECT * FROM monitoramento.agent_runs WHERE id=%s', (run['id'],))
         row = cursor.fetchone(); conn.commit()
         return _serialize(row, _decision(cursor, run['id']))

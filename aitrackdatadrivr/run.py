@@ -1,4 +1,4 @@
-from threading import Thread
+from threading import Event, Thread
 import time
 
 # Importa a aplicação Flask e o iniciador do servidor de socket
@@ -10,6 +10,8 @@ from server.geofence_incident_worker import run_forever as run_geofence_incident
 from server.offline_detector import run_forever as run_offline_detector
 from server.device_command_db import run_timeout_worker
 from server.action_retry_db import run_retry_worker
+from server.agent_analysis_worker import run_agent_analysis
+from server.agent_dispatch import simulation_enabled
 from dirijabem_simulator import get_replay_manager
 
 def run_socket_server():
@@ -54,6 +56,13 @@ if __name__ == "__main__":
     offline_detector_thread = Thread(target=run_offline_detector, daemon=True)
     command_timeout_thread = Thread(target=run_timeout_worker, daemon=True)
     action_retry_thread = Thread(target=run_retry_worker, daemon=True)
+    stop_analysis = Event()
+    analysis_thread = None
+    if simulation_enabled():
+        analysis_thread = Thread(
+            target=run_agent_analysis, args=(stop_analysis,), daemon=True,
+            name='agent-analysis-simulation',
+        )
 
     print("Iniciando todos os serviços AITrack + Dirijabem...")
 
@@ -66,6 +75,8 @@ if __name__ == "__main__":
     offline_detector_thread.start()
     command_timeout_thread.start()
     action_retry_thread.start()
+    if analysis_thread is not None:
+        analysis_thread.start()
 
     try:
         # Mantém o processo principal vivo, esperando que as threads filhas terminem
@@ -96,10 +107,16 @@ if __name__ == "__main__":
             if not action_retry_thread.is_alive():
                 print("ERRO: A thread de retentativas de ações foi encerrada inesperadamente.")
                 break
+            if analysis_thread is not None and not analysis_thread.is_alive():
+                print("ERRO: O worker de análise em simulação foi encerrado inesperadamente.")
+                break
 
     except KeyboardInterrupt:
         print("\nRecebido sinal de interrupção. Encerrando os servidores...")
 
+    stop_analysis.set()
+    if analysis_thread is not None:
+        analysis_thread.join(timeout=2)
     # Espera as threads terminarem (elas são daemon então vão parar com o programa)
     socket_thread.join(timeout=2)
     api_thread.join(timeout=2)

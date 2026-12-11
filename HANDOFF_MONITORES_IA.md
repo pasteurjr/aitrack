@@ -1185,6 +1185,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-10 | Pós-auditoria 2/6 · Ensaio dos simuladores | Checkpoint `ed29211` | Tracker TCP e Dirija Bem com viagem ativa geraram cinco incidentes de comportamento e cerca. Diretório dinâmico por empresa e rota visível em Chromium. 593 testes backend, 98 App 2 e build aprovados. Evidência `docs/VALIDACAO_SIMULADORES_2_DE_6_2026-12-10.md`. Próxima 3/6: agente e ação simulada. |
 
+| 2026-12-10 | Pós-auditoria 3/6 · Análise automática em simulação | Checkpoint `853701b` | Incidentes de comportamento e cerca enfileiram por empresa/alvo. Worker grava decisão e recibo de forma atômica. Três jobs no ciclo principal, um recibo exibido em Chromium, zero envios. Casos de revisão, fallback, controle humano e retomada aprovados. 595 testes backend, 100 App 2 e build aprovados. Evidência `docs/VALIDACAO_AGENTES_3_DE_6_2026-12-10.md`. Próxima 4/6: homologação de acessos e fluxos. |
+
 ---
 
 ## Apêndice A — Endpoints

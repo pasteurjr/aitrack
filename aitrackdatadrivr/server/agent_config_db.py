@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 from typing import Dict, Optional
 
+from .agent_dispatch import LOCAL_MODEL, LOCAL_PROVIDER
 from .monitor_db import get_connection
 
 
@@ -14,7 +15,7 @@ REQUIRED_LIMITS = {
     'max_context_events': (1, 500),
     'max_actions_per_run': (0, 20),
 }
-SUPPORTED_PROVIDERS = {'anthropic','openai'}
+SUPPORTED_PROVIDERS = {'anthropic', 'openai', LOCAL_PROVIDER}
 
 
 def validate_activation_readiness(config: Dict, autonomy: Optional[Dict]):
@@ -22,6 +23,10 @@ def validate_activation_readiness(config: Dict, autonomy: Optional[Dict]):
         raise ValueError('Provedor não suportado para ativação')
     if not autonomy:
         raise ValueError('Configuração exige política de autonomia antes da ativação')
+    if config.get('provider_code') == LOCAL_PROVIDER and (
+        config.get('model_code') != LOCAL_MODEL or autonomy.get('execution_mode') != 'simulation'
+    ):
+        raise ValueError(f'{LOCAL_PROVIDER} exige modelo {LOCAL_MODEL} e execução em simulação')
     limits=json.loads(config['limits_json']) if isinstance(config.get('limits_json'),str) else config.get('limits',{})
     if autonomy['autonomy_level']=='execute' and limits.get('max_actions_per_run',0)<1:
         raise ValueError('Autonomia execute exige max_actions_per_run maior que zero')
@@ -227,7 +232,7 @@ def activate_configuration(config_id: int, actor: str, reason: str,
         if target['status'] not in {'draft', 'active'}:
             raise ValueError('Somente configuração draft ou active pode ser ativada')
         cursor.execute(
-            "SELECT id,autonomy_level FROM monitoramento.agent_autonomy_policies "
+            "SELECT id,autonomy_level,execution_mode FROM monitoramento.agent_autonomy_policies "
             "WHERE config_version_id=%s",
             (config_id,),
         )

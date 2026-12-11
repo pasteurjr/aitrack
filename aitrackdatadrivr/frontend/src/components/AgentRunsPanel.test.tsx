@@ -7,3 +7,13 @@ const run:any={id:1,public_id:'r',agent_key:'monitor-1',config_version:2,status:
 beforeEach(()=>vi.clearAllMocks());
 test('shows real empty ledger',async()=>{api.getAll.mockResolvedValue({data:{schema_version:'v1',count:0,runs:[]}} as any);render(<AgentRunsPanel/>);expect(await screen.findByText(/Nenhuma execução persistida/)).toBeInTheDocument()});
 test('expands structured evidence, confidence, cost and context',async()=>{api.getAll.mockResolvedValue({data:{schema_version:'v1',count:1,runs:[run]}} as any);render(<AgentRunsPanel/>);fireEvent.click(await screen.findByText(/monitor-1/));expect(screen.getByText(/confiança 80.0%/)).toBeInTheDocument();expect(screen.getByText('Posição persistida.')).toBeInTheDocument();expect(screen.getByText(/US\$ 0.010000/)).toBeInTheDocument();expect(screen.queryByText(/cadeia de pensamento/i)).toBeInTheDocument()});
+
+test('renders a persisted simulation receipt independently of the proposed action', async () => {
+ const receipt = {action_index:0, action_type:'notify_operator', recorded_at:'2026-12-10T12:00:00'};
+ api.getAll.mockResolvedValue({
+  data:{schema_version:'v1',count:1,runs:[{...run,decision:{...run.decision,simulated_actions:[receipt]}}]},
+ } as any);
+ render(<AgentRunsPanel/>);
+ fireEvent.click(await screen.findByText(/monitor-1/));
+ expect(screen.getByRole('region',{name:'Recibos simulados'})).toHaveTextContent('notify_operator');
+});

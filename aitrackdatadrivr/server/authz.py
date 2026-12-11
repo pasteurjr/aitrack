@@ -35,6 +35,8 @@ def required_permission(path, method):
         return 'route.manage' if method != 'GET' else 'fleet.read'
     if path.startswith('/api/agent-configurations'):
         return 'agent.configure' if method != 'GET' else 'fleet.read'
+    if path == '/api/agent-runs':
+        return 'agent.configure'
     if path.startswith('/api/detector-policies'):
         return 'detector.configure' if method != 'GET' else 'fleet.read'
     if path.startswith('/api/monitors'):

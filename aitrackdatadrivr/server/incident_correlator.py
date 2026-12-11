@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timezone
 from typing import Dict, Optional
 
+from .agent_dispatch import enqueue_incident_analysis
 from .incident_sla import SLA_SECONDS, deadline_for
 
 
@@ -71,7 +72,7 @@ def _find_vehicles(cursor, event: Dict, source: str) -> list[Dict]:
         plate_filter = 'AND v.placa = %s' if plate else ''
         params = (str(codusu), plate) if plate else (str(codusu),)
         cursor.execute(f"""
-            SELECT DISTINCT v.id, NULL AS device_id,
+            SELECT DISTINCT v.id, NULL AS device_id, mi.driver_id,
                    CAST(mi.valor_externo AS UNSIGNED) AS codusu
               FROM monitoramento.motorista_identidades mi
               JOIN monitoramento.veiculo_motorista_vinculos vmv
@@ -252,6 +253,10 @@ def correlate_episode(
             incident['id'],
         ))
 
+    if incident_created:
+        enqueue_incident_analysis(
+            cursor, incident['id'], source, severity, observed_at, vehicle.get('driver_id'),
+        )
     return {
         'status': 'correlated',
         'incident_id': int(incident['id']),
@@ -444,6 +449,10 @@ def correlate_geofence_event(cursor, event: Dict) -> Dict:
             if not linked or int(linked['incident_id'] or 0) != int(incident['id']):
                 raise RuntimeError('Evento de cerca ausente ou ligado a outro incidente')
 
+    if incident_created and violation:
+        enqueue_incident_analysis(
+            cursor, incident['id'], source, severity, observed_at, event.get('driver_id'),
+        )
     return {
         'status': 'correlated',
         'incident_id': int(incident['id']),

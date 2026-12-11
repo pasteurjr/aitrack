@@ -1,14 +1,17 @@
 """Worker idempotente: incidente -> contexto permitido -> decisão persistida."""
 
-from dataclasses import asdict
 from datetime import datetime
 import json
+import logging
 import threading
 import time
-from typing import Callable, Dict, Optional
+from typing import Callable
+from uuid import uuid4
 
+from .agent_dispatch import AUTOMATIC_JOB_SUFFIX, LOCAL_PROVIDER, SEVERITY_PRIORITY, simulation_enabled
 from .agent_read_tools import AgentReadToolService, ToolScope
 from .agent_run_db import create_run, finish_run
+from .agent_simulation_provider import SimulationFallbackProvider, SimulationRulesProvider
 from .agent_tool_policy import load_tool_policy
 from .ai_provider import DecisionRequest, create_provider
 from .ai_resilience import (
@@ -17,7 +20,7 @@ from .ai_resilience import (
 from .monitor_db import get_connection
 
 
-SEVERITY_PRIORITY = {'critical': 100, 'high': 80, 'medium': 50, 'low': 20}
+LOGGER = logging.getLogger(__name__)
 
 
 class AnalysisJobConflict(RuntimeError):
@@ -25,6 +28,10 @@ class AnalysisJobConflict(RuntimeError):
 
 class AgentPausedError(RuntimeError):
     code='AGENT_INCIDENT_NOT_ACTIVE'
+
+
+class JobNoLongerEligible(RuntimeError):
+    code = 'AGENT_JOB_NO_LONGER_ELIGIBLE'
 
 
 def _iso(value):
@@ -73,28 +80,44 @@ class AnalysisJobRepository:
         except Exception: conn.rollback();raise
         finally: cursor.close();conn.close()
 
-    def claim(self, worker_id: str, lease_seconds=120):
+    def claim(self, worker_id: str, lease_seconds=120, *, automatic_only=False):
         if not worker_id or not 10 <= lease_seconds <= 900:
             raise ValueError('worker_id e lease_seconds válidos são obrigatórios')
         conn=get_connection();cursor=conn.cursor(dictionary=True)
+        scope = (
+            " AND idempotency_key=CONCAT('incident:',incident_id,%s)" if automatic_only else ''
+        )
+        args = (AUTOMATIC_JOB_SUFFIX,) if automatic_only else ()
         try:
             cursor.execute("SELECT GET_LOCK('monitoramento.agent_analysis_jobs.claim',2) acquired")
             if cursor.fetchone()['acquired'] != 1:
                 raise AnalysisJobConflict('Não foi possível obter lock da fila')
             conn.start_transaction()
+            if automatic_only:
+                cursor.execute("""
+                    UPDATE monitoramento.agent_runs r
+                      JOIN monitoramento.agent_analysis_jobs j
+                        ON j.agent_id=r.agent_id AND j.incident_id=r.incident_id
+                       AND r.idempotency_key=CONCAT(j.idempotency_key,':attempt:',j.attempt_count)
+                       SET r.status='cancelled',r.version=r.version+1,
+                           r.error_code='LEASE_EXPIRED',r.completed_at=CURRENT_TIMESTAMP(6)
+                     WHERE r.status='running' AND j.status='claimed'
+                       AND j.lease_expires_at<CURRENT_TIMESTAMP(6)
+                       AND j.idempotency_key=CONCAT('incident:',j.incident_id,%s)
+                """, args)
             cursor.execute(
                 "UPDATE monitoramento.agent_analysis_jobs SET status='dead',claimed_by=NULL,"
                 "claimed_at=NULL,lease_expires_at=NULL,last_error_code='LEASE_EXPIRED' "
                 "WHERE status='claimed' AND lease_expires_at<CURRENT_TIMESTAMP(6) "
-                "AND attempt_count>=max_attempts")
+                "AND attempt_count>=max_attempts" + scope, args)
             cursor.execute(
                 "UPDATE monitoramento.agent_analysis_jobs SET status='pending',claimed_by=NULL,"
                 "claimed_at=NULL,lease_expires_at=NULL WHERE status='claimed' "
-                "AND lease_expires_at<CURRENT_TIMESTAMP(6) AND attempt_count<max_attempts")
+                "AND lease_expires_at<CURRENT_TIMESTAMP(6) AND attempt_count<max_attempts" + scope, args)
             cursor.execute(
                 "SELECT * FROM monitoramento.agent_analysis_jobs WHERE status='pending' "
-                "AND available_at<=CURRENT_TIMESTAMP(6) ORDER BY priority DESC,created_at,id "
-                "LIMIT 1 FOR UPDATE")
+                "AND available_at<=CURRENT_TIMESTAMP(6)" + scope +
+                " ORDER BY priority DESC,created_at,id LIMIT 1 FOR UPDATE", args)
             row=cursor.fetchone()
             if not row: conn.commit();return None
             cursor.execute(
@@ -120,12 +143,18 @@ class AnalysisJobRepository:
             cursor.execute(
                 "SELECT j.*,a.agent_key,v.id config_version_id,v.instructions,v.provider_code,"
                 "v.model_code,v.decision_policy_json,v.limits_json,i.vehicle_id,i.incident_type,"
-                "i.severity,i.status incident_status,i.context_snapshot,"
+                "i.severity,i.status incident_status,i.context_snapshot,i.primary_source,"
+                "a.lifecycle_status,ap.execution_mode,tenant.status tenant_status,"
+                "m.ativo monitor_active,"
                 "COALESCE(c.control_state,'active') control_state FROM "
                 "monitoramento.agent_analysis_jobs j JOIN monitoramento.agent_definitions a "
                 "ON a.id=j.agent_id JOIN monitoramento.agent_config_versions v "
                 "ON v.agent_id=a.id AND v.status='active' JOIN monitoramento.incidents i "
-                "ON i.id=j.incident_id LEFT JOIN monitoramento.agent_incident_controls c "
+                "ON i.id=j.incident_id AND i.tenant_id=a.tenant_id "
+                "JOIN monitoramento.tenants tenant ON tenant.id=i.tenant_id "
+                "LEFT JOIN monitoramento.monitores m ON m.id=a.monitor_id "
+                "LEFT JOIN monitoramento.agent_autonomy_policies ap ON ap.config_version_id=v.id "
+                "LEFT JOIN monitoramento.agent_incident_controls c "
                 "ON c.incident_id=i.id WHERE j.id=%s AND j.status='claimed'",(job_id,))
             row=cursor.fetchone()
             if not row: raise LookupError('Job reclamado/configuração ativa não encontrado')
@@ -139,6 +168,12 @@ class AnalysisJobRepository:
 
     def complete(self, job_id: int, worker_id: str, run_id: int):
         return self._finish(job_id,worker_id,"status='completed',run_id=%s,completed_at=CURRENT_TIMESTAMP(6)",(run_id,))
+
+    def discard(self, job_id: int, worker_id: str, reason: str):
+        return self._finish(
+            job_id, worker_id, "status='dead',last_error_code=%s,completed_at=CURRENT_TIMESTAMP(6)",
+            (reason,),
+        )
 
     def defer(self,job_id,worker_id,error_code,message,retry_seconds=60):
         conn=get_connection();cursor=conn.cursor()
@@ -195,17 +230,31 @@ def resilient_provider(config):
 class AgentAnalysisWorker:
     def __init__(self,worker_id: str,repository=None,provider_factory=resilient_provider,
                  tool_service=None,run_creator=create_run,run_finisher=finish_run,
-                 clock: Callable[[],float]=time.monotonic):
+                 clock: Callable[[],float]=time.monotonic, *, automatic_only=False):
         self.worker_id=worker_id;self.repository=repository or AnalysisJobRepository()
         self.provider_factory=provider_factory;self.tool_service=tool_service or AgentReadToolService()
         self.run_creator=run_creator;self.run_finisher=run_finisher;self.clock=clock
+        self.automatic_only = automatic_only
 
     def process_one(self):
-        job=self.repository.claim(self.worker_id)
+        if self.automatic_only:
+            if not simulation_enabled():
+                return None
+            # O timeout configurável do provedor pode chegar a 300 segundos.
+            job = self.repository.claim(self.worker_id, lease_seconds=600, automatic_only=True)
+        else:
+            job = self.repository.claim(self.worker_id)
         if not job:return None
         started=self.clock();run=None
         try:
-            work=self.repository.load_work(job['id']);policy=load_tool_policy(work['config_version_id'])
+            work=self.repository.load_work(job['id'])
+            if self.automatic_only and (
+                work['execution_mode'] != 'simulation' or work['lifecycle_status'] != 'active'
+                or work['tenant_status'] != 'active' or not work['monitor_active']
+                or work['incident_status'] in {'resolved', 'closed'}
+            ):
+                raise JobNoLongerEligible()
+            policy=load_tool_policy(work['config_version_id'])
             tool_context={}
             for name in sorted(policy.permissions):
                 permission=policy.permissions[name]
@@ -219,13 +268,15 @@ class AgentAnalysisWorker:
                     name,args,scope,agent_id=work['agent_id'],
                     config_version_id=work['config_version_id'],correlation_id=job['correlation_id'])['data']
             input_value={'incident_id':work['incident_id'],'incident_type':work['incident_type'],
-                         'severity':work['severity'],'status':work['incident_status']}
+                         'severity':work['severity'],'status':work['incident_status'],
+                         'primary_source':work.get('primary_source')}
             context={'incident_snapshot':work['context_snapshot'],'tools':tool_context}
             run=self.run_creator(work['agent_key'],{
                 'trigger_type':'event',
                 'idempotency_key':f"{job['idempotency_key']}:attempt:{job['attempt_count']}",
                 'correlation_id':job['correlation_id'],'incident_id':work['incident_id'],
                 'vehicle_id':work['vehicle_id'],'attempt_number':job['attempt_count'],
+                'expected_config_version_id': work['config_version_id'],
                 'input':input_value,'context':context})
             request=DecisionRequest(
                 model=work['model_code'],instructions=work['instructions'],input=input_value,
@@ -235,20 +286,34 @@ class AgentAnalysisWorker:
                 correlation_id=job['correlation_id'])
             result=self.provider_factory(work).generate_decision(request)
             latency=max(0,int((self.clock()-started)*1000))
-            finished=self.run_finisher(run['public_id'],{
+            decision = result.decision
+            if self.automatic_only:
+                limit = int(work['limits']['max_actions_per_run'])
+                decision = {**decision, 'proposed_actions': decision['proposed_actions'][:limit]}
+            finish_payload = {
                 'status':'succeeded','expected_version':run['version'],
                 'output':{'provider_request_id':result.provider_request_id,
                           'fallback_used':result.fallback_used,
                           'fallback_reason':result.fallback_reason},
-                'decision':result.decision,'latency_ms':latency,
+                'decision':decision,'latency_ms':latency,
                 'input_tokens':result.input_tokens,'output_tokens':result.output_tokens,
-                'cost_usd':result.cost_usd})
-            self.repository.complete(job['id'],self.worker_id,finished['id'])
-            return {'job_id':job['id'],'run_id':finished['id'],'status':'completed'}
+                'cost_usd':result.cost_usd,
+            }
+            if self.automatic_only:
+                finish_payload['analysis_lease'] = (job['id'], self.worker_id)
+                finish_payload['output']['decision_provider'] = result.provider
+            finished = self.run_finisher(run['public_id'], finish_payload)
+            if not self.automatic_only:
+                self.repository.complete(job['id'],self.worker_id,finished['id'])
+            status = 'cancelled' if finished.get('status') == 'cancelled' else 'completed'
+            return {'job_id':job['id'],'run_id':finished['id'],'status':status}
         except Exception as exc:
             code=getattr(exc,'code',type(exc).__name__)
             if isinstance(exc,AgentPausedError):
                 self.repository.defer(job['id'],self.worker_id,code,str(exc));return {'job_id':job['id'],'run_id':None,'status':'deferred','error_code':code}
+            if isinstance(exc, JobNoLongerEligible):
+                self.repository.discard(job['id'], self.worker_id, code)
+                return {'job_id': job['id'], 'run_id': None, 'status': 'discarded', 'error_code': code}
             if run:
                 try:
                     self.run_finisher(run['public_id'],{
@@ -261,3 +326,24 @@ class AgentAnalysisWorker:
                     pass
             self.repository.fail(job['id'],self.worker_id,code,str(exc))
             return {'job_id':job['id'],'run_id':run and run.get('id'),'status':'failed','error_code':code}
+
+
+def simulation_provider(config):
+    code = config['provider_code']
+    if code == LOCAL_PROVIDER:
+        return SimulationRulesProvider()
+    return SimulationFallbackProvider(code)
+
+
+def run_agent_analysis(stop_event, *, poll_seconds=1):
+    worker = AgentAnalysisWorker(
+        f'analysis-{uuid4()}', provider_factory=simulation_provider, automatic_only=True,
+    )
+    LOGGER.info('Worker de análise em simulação iniciado')
+    while not stop_event.is_set():
+        try:
+            if worker.process_one() is not None:
+                continue
+        except Exception:
+            LOGGER.exception('Falha no worker de análise em simulação')
+        stop_event.wait(poll_seconds)
