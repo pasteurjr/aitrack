@@ -1191,6 +1191,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-11 | Pós-auditoria 5/6 · Ensaio técnico R7 | Checkpoint `127e617` | 37 cenários via Tracker e Dirija Bem, 129 posições, 3 FP e 11 FN. Concorrência deu 200/409 e um reconhecimento. Encerramento conserva o falso negativo. Recuperação local e Chromium passaram. 603 testes backend e 100 App 2 aprovados. Aceite depende de 2 operadores/supervisor, revisão das divergências e metas RTO/RPO. Evidência `docs/VALIDACAO_R7_5_DE_6_2026-12-11.md`. |
 
+| 2026-12-11 | Pós-auditoria 5/6 · Restauração dos três bancos | Checkpoint `ddb8ff7` | Tracker, Dirija Bem e monitoramento, migrations operacionais até 068. Restaurados em runtime separado com paridade das linhas/triggers verificados, sessão anterior e login novo. Roteiro dos oito cenários tem registro por papel, horário, evidência e decisão. Aceite humano pendente. Evidência `docs/evidence/ensaio-r7-2026-12-11/restauro-tres-bases.json`. |
+
 ---
 
 ## Apêndice A — Endpoints

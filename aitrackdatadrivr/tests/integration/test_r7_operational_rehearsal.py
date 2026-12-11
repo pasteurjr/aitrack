@@ -4,19 +4,23 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
 from secrets import token_hex
 from shutil import which
 import socketserver
+import subprocess
 from threading import Barrier, Thread
 from time import monotonic
 
 import mysql.connector
 import pytest
 
-from scripts.run_local_recovery_drill import Database, PROJECT
+from scripts.run_local_recovery_drill import Database, PROJECT, api, health
 from server.score_evaluation import wilson_interval
 from test_simulator_flow_isolated_mysql import BASE_SCHEMA, SEED
 from test_tenant_homologation_isolated_mysql import Session
@@ -571,3 +575,132 @@ def test_tracker_source_outage_does_not_open_vehicle_offline_episodes(r7):
         })
     finally:
         behavioral_engine.reset_all()
+
+
+def _local_request(port, path, *, expected=200, method='GET', payload=None, session_cookie=None):
+    headers = {'Content-Type': 'application/json'}
+    if session_cookie:
+        headers['Cookie'] = session_cookie
+    connection = HTTPConnection('127.0.0.1', port, timeout=5)
+    try:
+        connection.request(method, path, body=json.dumps(payload) if payload else None, headers=headers)
+        response = connection.getresponse()
+        body = json.loads(response.read())
+        assert response.status == expected, (path, response.status, body)
+        cookies = SimpleCookie()
+        for key, value in response.getheaders():
+            if key.lower() == 'set-cookie':
+                cookies.load(value)
+        return body, cookies
+    finally:
+        connection.close()
+
+
+def _recovery_login(port, password):
+    _, cookies = _local_request(port, '/api/auth/login', method='POST', payload={
+        'email': 'supervisor@homologacao.invalid', 'password': password,
+    })
+    return f"aitrack_session={cookies['aitrack_session'].value}"
+
+
+def _recovered_application_state(port, session_cookie, tracker_id, driver_vehicle, driver_id):
+    def read(path):
+        return _local_request(port, path, session_cookie=session_cookie)[0]
+
+    actor = read('/api/auth/me')
+    assert actor['tenant']['slug'] == 'ensaio' and actor['roles'] == ['supervisor']
+    fleet = {row['vehicle_id']: row for row in read('/api/v1/vehicles')['vehicles']}
+    fleet = {key: fleet[key] for key in (tracker_id, driver_vehicle)}
+    incidents = {}
+    for key in (tracker_id, driver_vehicle):
+        rows = read(f'/api/incidents?vehicle_id={key}')['incidents']
+        incidents[key] = [(row['id'], row['incident_type'], row['primary_source'], row['event_count']) for row in rows]
+    return {
+        'operator': actor['user']['public_id'],
+        'fleet': fleet, 'incidents': incidents,
+        'tracker_positions': read(f'/api/positions/history/{tracker_id}'),
+        'dirijabem_route': read(f'/api/dirijabem/user/{driver_id}/route'),
+    }
+
+
+def test_restore_three_databases_and_reopen_authenticated_application(r7, tmp_path, monkeypatch):
+    """Copia e restaura as três bases, conferindo suas linhas e a API via HTTP real."""
+    from server import behavioral_engine, dirijabem_geofence_ingestor
+
+    primary, _, password = r7
+    tracker_id, driver_vehicle = 190, 191
+    tracker_device = _register_vehicle(primary, 'tracker', tracker_id)
+    driver_id = _register_vehicle(primary, 'dirijabem', driver_vehicle)
+    brake = next(case for case in BEHAVIOR_SCENARIOS if case.name == 'brake-dense')
+    speed = next(case for case in BEHAVIOR_SCENARIOS if case.name == 'speed-over-80')
+    behavioral_engine.reset_all()
+    try:
+        assert dirijabem_geofence_ingestor.poll_once() == 0
+        with socketserver.TCPServer(('127.0.0.1', 0), TrackerReceiver) as receiver:
+            receiver.timeout = 4
+            _send_tracker(receiver, tracker_device, speed, datetime.now() - timedelta(seconds=15))
+        _send_dirijabem(monkeypatch, driver_vehicle, driver_id, brake, datetime.now() - timedelta(seconds=15))
+        assert dirijabem_geofence_ingestor.poll_once() == 3
+    finally:
+        behavioral_engine.reset_all()
+
+    primary.sql(b"UPDATE monitoramento.health_components SET status='healthy' WHERE critical=TRUE;")
+    schemas = ('tracker', 'dirijabem', 'monitoramento')
+    with api(PROJECT, primary, *schemas) as port:
+        health(port, 'ready', 200)
+        session_cookie = _recovery_login(port, password)
+        baseline = _recovered_application_state(port, session_cookie, tracker_id, driver_vehicle, driver_id)
+        assert len(baseline['tracker_positions']) == len(baseline['dirijabem_route']) == 3
+        assert [row[1:3] for row in baseline['incidents'][tracker_id]] == [('speeding', 'tracker')]
+        assert [row[1:3] for row in baseline['incidents'][driver_vehicle]] == [('harsh_brake', 'dirijabem')]
+    backup = primary.dump(*schemas)
+
+    # Compara linhas (inclusive evidência e posições) diretamente pelo socket
+    # de cada instância, antes de a primeira leitura autenticada renovar a sessão.
+    queries = {
+        'tracker_positions': "SELECT LOCCOD,FK_VEICOD,ST_AsText(LOCLATLONG),DATAHORA,VELATU "
+                             "FROM tracker.localizacao ORDER BY LOCCOD",
+        'dirijabem_positions': "SELECT LOCDADCOD,CODVIA,ST_AsText(coords),DATAHORA,VELATU "
+                               "FROM dirijabem.localizacaodados ORDER BY LOCDADCOD",
+        'dirijabem_trips': "SELECT * FROM dirijabem.viagem ORDER BY CODVIA",
+        'operational_incidents': "SELECT * FROM monitoramento.incidents ORDER BY id",
+        'incident_timeline': "SELECT * FROM monitoramento.incident_timeline ORDER BY id",
+        'action_queue': "SELECT * FROM monitoramento.action_queue ORDER BY id",
+        'ingestion_receipts': "SELECT * FROM monitoramento.source_position_receipts "
+                              "ORDER BY source_code,external_position_id",
+        'release_schema_triggers': "SELECT TRIGGER_NAME,ACTION_STATEMENT FROM information_schema.TRIGGERS "
+                                   "WHERE TRIGGER_SCHEMA='monitoramento' ORDER BY TRIGGER_NAME",
+    }
+
+    def snapshots(database):
+        return {
+            key: subprocess.check_output([*database.client(), '--batch', '--skip-column-names', '-e', sql], timeout=5)
+            for key, sql in queries.items()
+        }
+
+    original = snapshots(primary)
+    restored = Database(tmp_path / 'r7-restore')
+    started = monotonic()
+    with restored.start():
+        restored.sql(backup)
+        assert snapshots(restored) == original
+        with api(PROJECT, restored, *schemas) as port:
+            health(port, 'live', 200)
+            health(port, 'ready', 200)
+            _local_request(port, '/api/v1/vehicles', expected=401)
+            assert _recovered_application_state(port, session_cookie, tracker_id, driver_vehicle, driver_id) == baseline
+            recovered_seconds = monotonic() - started
+            fresh = _recovery_login(port, password)
+            assert _recovered_application_state(port, fresh, tracker_id, driver_vehicle, driver_id) == baseline
+
+    _write_evidence('restauro-tres-bases', {
+        'schema_version': 'r7-three-database-restore.v1',
+        'generated_at': datetime.now(timezone.utc).isoformat(),
+        'database_schemas': schemas, 'migration_max': 68, 'backup_bytes': len(backup),
+        'backup_sha256': hashlib.sha256(backup).hexdigest(),
+        'compared_snapshots': list(queries), 'snapshots_match': True,
+        'seconds_to_authenticated_read': round(recovered_seconds, 3),
+        'previous_session_valid': True, 'new_login_valid': True, 'anonymous_access_status': 401,
+        'verified_positions': {'tracker': 3, 'dirijabem': 3},
+        'verified_incidents': {'tracker': 1, 'dirijabem': 1},
+    })

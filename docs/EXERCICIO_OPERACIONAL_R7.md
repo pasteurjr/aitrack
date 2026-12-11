@@ -54,6 +54,8 @@ Interromper, desabilitar workers pelo procedimento de homologação e chamar o s
 2. **Até 25 minutos.** Executar os cenários 5 a 8. O supervisor anota a hora de início, a hora de pronto da API e dos workers e a decisão de liberar a fila. O operador de reconciliação preenche IDs, contagens e divergências.
 3. **Até 20 minutos.** Após as duas rodadas, comparar as decisões com o gabarito, revisar os falsos positivos e falsos negativos por fonte e classe e registrar cada discordância. A linha de base técnica foi executada com 37 cenários, 3 falsos positivos e 11 falsos negativos. [Relatório e gabarito técnico](VALIDACAO_R7_5_DE_6_2026-12-11.md)
 
+A linha de base de restauração cobre Tracker, Dirija Bem e o banco operacional juntos. A equipe deve registrar se a fila autenticada, as duas fontes e as permissões voltam a funcionar antes de autorizar a retomada. A comparação automatizada de referência está no [resultado da restauração](evidence/ensaio-r7-2026-12-11/restauro-tres-bases.json).
+
 Durante o exercício, o facilitador guarda o gabarito até o encerramento da triagem. O supervisor encaminha para correção qualquer divergência de detecção, alerta ou dado exibido que afete a decisão de atendimento. Os tempos humanos são contados do evento de início até a ação confirmada no sistema.
 
 ## Registro preenchível
@@ -70,5 +72,18 @@ Durante o exercício, o facilitador guarda o gabarito até o encerramento da tri
 | Desvios e ações corretivas com responsável/prazo | |
 | Confirmação de zero contato e comando real | |
 | Assinatura do supervisor e responsável operacional | |
+
+### Registro por cenário
+
+| Cenário | Injeção (hora) | Observação (hora e papel) | Ação ou decisão (hora) | ID, captura ou resposta da API | Resultado e correção |
+|---|---|---|---|---|---|
+| Tracker indisponível | | | | | |
+| Dirija Bem atrasado | | | | | |
+| Agente degradado | | | | | |
+| Dois operadores | | | | | |
+| Reinício | | | | | |
+| Restauração | | | | | |
+| Rollback | | | | | |
+| Fila após falha | | | | | |
 
 **Aprovação formal:** permanece pendente até o exercício ocorrer com as pessoas responsáveis e as metas RTO/RPO serem aceitas pela operação.

@@ -38,12 +38,14 @@ from werkzeug.serving import make_server
 
 open_connection = mysql.connector.connect
 def private_connection(**config):
-    if config.get('database') != 'monitoramento':
-        raise RuntimeError('Only the isolated operational schema is allowed')
+    schema = config.get('database')
+    if schema not in sys.argv[3:]:
+        raise RuntimeError('Only the isolated schemas are allowed')
     return open_connection(unix_socket=sys.argv[1], user=sys.argv[2],
-                           database='monitoramento', use_pure=True, connection_timeout=2)
+                           database=schema, use_pure=True, connection_timeout=2)
 
 mysql.connector.connect = private_connection
+mysql.connector.pooling.connect = private_connection
 from server.api import app
 
 with make_server('127.0.0.1', 0, app) as server:
@@ -113,10 +115,10 @@ class Database:
         return mysql.connector.connect(unix_socket=str(self.socket), user=self.user,
                                        database='monitoramento', use_pure=True, connection_timeout=2)
 
-    def dump(self):
+    def dump(self, *schemas):
         return subprocess.check_output([
             *self.client('mariadb-dump'), '--single-transaction', '--skip-add-drop-table',
-            '--triggers', '--databases', 'monitoramento',
+            '--triggers', '--databases', *(schemas or ('monitoramento',)),
         ], timeout=30)
 
 
@@ -132,15 +134,16 @@ def release(ref, directory):
 
 
 @contextmanager
-def api(release_directory, database):
+def api(release_directory, database, *schemas):
     code = f'import sys; sys.path.insert(0, {str(release_directory)!r});\n' + API_PROCESS
+    schemas = schemas or ('monitoramento',)
     with process(
-        [sys.executable, '-c', code, str(database.socket), database.user],
+        [sys.executable, '-c', code, str(database.socket), database.user, *schemas],
         cwd=database.directory, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
         env={**{k: os.environ[k] for k in ('PATH',) if k in os.environ},
              'AITRACK_OPERATION_MODE': 'simulation', 'AITRACK_DB_HOST': 'isolated.invalid',
              'AITRACK_DB_USER': database.user, 'AITRACK_DB_PASSWORD': 'socket-only-placeholder',
-             'AITRACK_DB_NAME': 'monitoramento'},
+             'AITRACK_DB_NAME': schemas[0]},
     ) as child:
         import select
         require(select.select([child.stdout], [], [], 15)[0], 'API startup timed out')

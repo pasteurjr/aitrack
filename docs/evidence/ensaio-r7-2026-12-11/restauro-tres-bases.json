@@ -1,0 +1,35 @@
+{
+  "schema_version": "r7-three-database-restore.v1",
+  "generated_at": "2026-12-11T05:36:38.752465+00:00",
+  "database_schemas": [
+    "tracker",
+    "dirijabem",
+    "monitoramento"
+  ],
+  "migration_max": 68,
+  "backup_bytes": 462321,
+  "backup_sha256": "472c8f922bff895cbb954bfadc9a45b353c163c1063cf52081dae2f0a58127ca",
+  "compared_snapshots": [
+    "tracker_positions",
+    "dirijabem_positions",
+    "dirijabem_trips",
+    "operational_incidents",
+    "incident_timeline",
+    "action_queue",
+    "ingestion_receipts",
+    "release_schema_triggers"
+  ],
+  "snapshots_match": true,
+  "seconds_to_authenticated_read": 2.537,
+  "previous_session_valid": true,
+  "new_login_valid": true,
+  "anonymous_access_status": 401,
+  "verified_positions": {
+    "tracker": 3,
+    "dirijabem": 3
+  },
+  "verified_incidents": {
+    "tracker": 1,
+    "dirijabem": 1
+  }
+}

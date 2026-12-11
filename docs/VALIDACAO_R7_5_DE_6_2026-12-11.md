@@ -48,9 +48,13 @@ O conjunto inclui um caso crítico perdido por fonte, referente à saída breve 
 
 [Ações e concorrência](evidence/ensaio-r7-2026-12-11/operacao.json) · [Encerramento no Chromium](evidence/ensaio-r7-2026-12-11/encerramento-falso-negativo.png) · [Silêncio do Tracker](evidence/ensaio-r7-2026-12-11/origem-tracker.json) · [Recuperação](evidence/ensaio-r7-2026-12-11/recuperacao.json) · [Playbooks](evidence/ensaio-r7-2026-12-11/playbooks.json)
 
+### Restauração das três bases com acesso autenticado
+
+O ensaio complementar incluiu Tracker, Dirija Bem e `monitoramento` no mesmo backup isolado, com migrations operacionais até a 068. A restauração em outra instância preservou os dados comparados de posições, viagens, recibos, incidentes, timeline, fila e triggers. Na API em processo separado, três posições de cada fonte e seus dois incidentes voltaram a ser consultáveis. A sessão anterior ao backup e o novo login funcionaram. Consulta sem sessão recebeu HTTP 401. Esse cronômetro conta até a leitura autenticada da fila e das duas fontes. [Resultado da restauração completa](evidence/ensaio-r7-2026-12-11/restauro-tres-bases.json)
+
 ### Regressão e reprodução
 
-**Backend:** 603 aprovados e 12 integrações opt-in fora do ensaio. **App 2:** 100 testes, TypeScript e build Vite aprovados. O build manteve o aviso de tamanho do pacote principal. O ensaio usou login real, sessões sintéticas e requisições de navegador limitadas a loopback.
+**Backend:** 604 aprovados e 12 integrações opt-in fora do ensaio. **App 2:** 100 testes, TypeScript e build Vite aprovados. O build manteve o aviso de tamanho do pacote principal. O ensaio usou login real, sessões sintéticas e requisições de navegador limitadas a loopback.
 
 ```bash
 cd aitrackdatadrivr
