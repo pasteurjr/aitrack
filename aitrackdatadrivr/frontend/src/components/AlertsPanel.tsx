@@ -303,7 +303,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncid
       setResolutionReason('');
       retry();
     } catch (requestError: any) {
-      setActionError(requestError?.response?.data?.error || 'Não foi possível classificar o incidente.');
+      setActionError(requestError?.response?.data?.error || 'Não foi possível encerrar a análise do incidente.');
     } finally {
       setActionBusy(false);
     }
@@ -845,9 +845,13 @@ const IncidentDetails: React.FC<{
         </section>}
         {canClassify && ['triage', 'in_progress', 'waiting_response', 'escalated'].includes(incident.status) && (
           <section style={{ ...styles.card, cursor: 'default' }}>
-            <h3 style={styles.cardTitle}>Encerrar análise da detecção</h3>
+            <h3 style={styles.cardTitle}>
+              {incident.detection_outcome === 'false_negative' ? 'Encerrar atendimento' : 'Encerrar análise da detecção'}
+            </h3>
             <p style={styles.description}>
-              Classifique como ocorrência válida ou falso positivo. A justificativa fica na auditoria e afeta as métricas do detector.
+              {incident.detection_outcome === 'false_negative'
+                ? 'A falha de detecção será preservada ao encerrar o atendimento.'
+                : 'Classifique como ocorrência válida ou falso positivo. A justificativa fica na auditoria e afeta as métricas do detector.'}
             </p>
             {!catalog ? (
               <AsyncDataState compact variant="error" message="Taxonomia de classificação indisponível; resolução bloqueada." />
@@ -861,8 +865,10 @@ const IncidentDetails: React.FC<{
                     <option value="no_further_action">Sem ação adicional</option>
                   </select>
                 </label>
-                <label style={{ ...styles.actionLabel, marginTop: '10px' }}>Motivo da classificação
-                  <select aria-label="Motivo da classificação" style={styles.actionInput} value={resolutionReason}
+                <label style={{ ...styles.actionLabel, marginTop: '10px' }}>
+                  {incident.detection_outcome === 'false_negative' ? 'Motivo do encerramento' : 'Motivo da classificação'}
+                  <select aria-label={incident.detection_outcome === 'false_negative' ? 'Motivo do encerramento' : 'Motivo da classificação'}
+                    style={styles.actionInput} value={resolutionReason}
                     onChange={event => onResolutionReasonChange(event.target.value)}>
                     <option value="">Selecione conforme o resultado</option>
                     <optgroup label="Ocorrência válida">
@@ -870,15 +876,18 @@ const IncidentDetails: React.FC<{
                         <option key={`tp-${reason}`} value={reason}>{REASON_LABELS[reason] || reason}</option>
                       ))}
                     </optgroup>
-                    <optgroup label="Falso positivo">
-                      {catalog.false_positive_reasons.map(reason => (
-                        <option key={`fp-${reason}`} value={reason}>{REASON_LABELS[reason] || reason}</option>
-                      ))}
-                    </optgroup>
+                    {incident.detection_outcome !== 'false_negative' && (
+                      <optgroup label="Falso positivo">
+                        {catalog.false_positive_reasons.map(reason => (
+                          <option key={`fp-${reason}`} value={reason}>{REASON_LABELS[reason] || reason}</option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
                 <label style={{ ...styles.actionLabel, marginTop: '10px' }}>Justificativa e evidências
-                  <textarea aria-label="Justificativa da classificação" value={resolutionNotes}
+                  <textarea aria-label={incident.detection_outcome === 'false_negative'
+                    ? 'Justificativa do encerramento' : 'Justificativa da classificação'} value={resolutionNotes}
                     onChange={event => onResolutionNotesChange(event.target.value)}
                     style={{ ...styles.actionInput, minHeight: '80px', resize: 'vertical' }} />
                 </label>
@@ -887,14 +896,16 @@ const IncidentDetails: React.FC<{
                     disabled={actionBusy || !operatorName.trim() || resolutionNotes.trim().length < 10
                       || !catalog.true_positive_reasons.includes(resolutionReason)}
                     onClick={onResolve}>
-                    Resolver como ocorrência válida
+                    {incident.detection_outcome === 'false_negative' ? 'Concluir atendimento' : 'Resolver como ocorrência válida'}
                   </button>
-                  <button type="button" style={styles.dangerButton}
-                    disabled={actionBusy || !operatorName.trim() || resolutionNotes.trim().length < 10
-                      || !catalog.false_positive_reasons.includes(resolutionReason)}
-                    onClick={onFalsePositive}>
-                    Classificar como falso positivo
-                  </button>
+                  {incident.detection_outcome !== 'false_negative' && (
+                    <button type="button" style={styles.dangerButton}
+                      disabled={actionBusy || !operatorName.trim() || resolutionNotes.trim().length < 10
+                        || !catalog.false_positive_reasons.includes(resolutionReason)}
+                      onClick={onFalsePositive}>
+                      Classificar como falso positivo
+                    </button>
+                  )}
                 </div>
               </>
             )}

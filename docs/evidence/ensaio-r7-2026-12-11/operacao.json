@@ -1,0 +1,27 @@
+{
+  "schema_version": "r7-operator-technical-rehearsal.v1",
+  "generated_at": "2026-12-11T05:30:47.984959+00:00",
+  "participants": "três sessões de ensaio comandadas pelo teste",
+  "race": [
+    {
+      "session": "op1",
+      "http_status": 409,
+      "request_elapsed_ms": 7.39
+    },
+    {
+      "session": "op2",
+      "http_status": 200,
+      "request_elapsed_ms": 8.909
+    }
+  ],
+  "persisted_acknowledgements": 1,
+  "idempotent_acknowledgement_replay": true,
+  "second_operator_reloaded_version": 3,
+  "classification": {
+    "false_positive_id": 16,
+    "false_negative_id": 17,
+    "false_negative_preserved_after_resolution": true
+  },
+  "closed_manual_miss_on_chromium": true,
+  "external_deliveries": 0
+}

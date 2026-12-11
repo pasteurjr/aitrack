@@ -1,0 +1,48 @@
+{
+  "schema_version": "local-recovery-drill.v1",
+  "passed": true,
+  "generated_at": "2026-12-11T05:23:39.414984+00:00",
+  "current_release": "f09b2cf778b427f415f3a719ea03477736776bdb",
+  "rollback_release": "63e3fe3f5d0d751c359de19946f3aa822b1f8412",
+  "environment": "private MariaDB sockets and loopback HTTP",
+  "migration_numbers": [
+    10,
+    12,
+    14,
+    15,
+    17,
+    18,
+    23,
+    24,
+    25,
+    28,
+    29,
+    32,
+    33,
+    42,
+    43,
+    66
+  ],
+  "backup_bytes": 91481,
+  "backup_sha256": "6aef2b82987551b7c7cc9514ba72139efc4cd3bdddc7df448fc4a169d8259dc7",
+  "restart_to_ready_seconds": 0.477,
+  "restore_to_ready_seconds": 1.108,
+  "rollback_to_ready_seconds": 0.499,
+  "backup_and_restart_counts": {
+    "source_receipts": 2,
+    "incidents": 2,
+    "actions": 3,
+    "action_events": 5,
+    "triggers": 9
+  },
+  "restored_rows_and_triggers_match": true,
+  "lost_records_at_backup_cut": 0,
+  "duplicate_actions_on_replay": 0,
+  "recovered_leases": {
+    "retried": 1,
+    "dead": 1,
+    "processed": 2
+  },
+  "second_recovery_processed": 0,
+  "final_action_events": 9
+}

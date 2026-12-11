@@ -258,7 +258,7 @@ def transition_incident(
             )
 
         plan = plan_transition(incident, command, payload)
-        if command == 'resolve':
+        if 'detection_outcome' in plan['updates']:
             plan['updates']['classified_by'] = str(actor.get('id') or '')[:100]
         assignments = [f'{field} = %s' for field in plan['updates']]
         values = list(plan['updates'].values())

@@ -1,0 +1,44 @@
+{
+  "environment": "isolated-deterministic",
+  "passed": true,
+  "scenarios": [
+    {
+      "passed": true,
+      "scenario": "normal_incident"
+    },
+    {
+      "passed": true,
+      "scenario": "false_positive"
+    },
+    {
+      "passed": true,
+      "scenario": "classification_guard"
+    },
+    {
+      "passed": true,
+      "scenario": "source_outage"
+    },
+    {
+      "passed": true,
+      "scenario": "ai_provider_fallback"
+    },
+    {
+      "passed": true,
+      "scenario": "human_takeover_blocks_execution"
+    },
+    {
+      "passed": true,
+      "scenario": "two_operators_conflict"
+    },
+    {
+      "passed": true,
+      "scenario": "no_external_side_effects"
+    }
+  ],
+  "schema_version": "operational-playbook-result.v1",
+  "side_effects": {
+    "external_message_deliveries": 0,
+    "physical_commands": 0,
+    "voice_calls": 0
+  }
+}

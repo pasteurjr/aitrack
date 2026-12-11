@@ -1189,6 +1189,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-11 | Pós-auditoria 4/6 · Homologação de acessos | Checkpoint `fd70a92` | MariaDB isolado com duas empresas e seis papéis. Frota, incidentes, agentes, monitores, cercas, notificações, relatórios e replay por empresa. Chromium validou foco no detalhe e volta do incidente e gravação de círculo e polígono por teclado. 600 backend e 100 App 2 aprovados. Migration 068 pendente no ambiente compartilhado. Evidência `docs/VALIDACAO_HOMOLOGACAO_4_DE_6_2026-12-11.md`. Próxima 5/6: R7 com operadores e supervisor. |
 
+| 2026-12-11 | Pós-auditoria 5/6 · Ensaio técnico R7 | Checkpoint `127e617` | 37 cenários via Tracker e Dirija Bem, 129 posições, 3 FP e 11 FN. Concorrência deu 200/409 e um reconhecimento. Encerramento conserva o falso negativo. Recuperação local e Chromium passaram. 603 testes backend e 100 App 2 aprovados. Aceite depende de 2 operadores/supervisor, revisão das divergências e metas RTO/RPO. Evidência `docs/VALIDACAO_R7_5_DE_6_2026-12-11.md`. |
+
 ---
 
 ## Apêndice A — Endpoints

@@ -118,6 +118,9 @@ def plan_transition(
         if len(resolution_code) > 50:
             raise InvalidTransition('Código de resolução deve ter no máximo 50 caracteres')
         false_positive = bool(payload.get('false_positive', False))
+        manual_miss = incident.get('detection_outcome') == 'false_negative'
+        if manual_miss and (false_positive or resolution_code == 'false_positive'):
+            raise InvalidTransition('Falso negativo registrado exige encerramento de atendimento')
         if false_positive and resolution_code != 'false_positive':
             raise InvalidTransition('Falso positivo exige resolution_code=false_positive')
         classification_reason = str(payload.get('classification_reason') or '').strip()
@@ -127,13 +130,17 @@ def plan_transition(
         updates.update({
             'resolution_code': resolution_code,
             'resolution_notes': resolution_notes,
-            'false_positive': false_positive,
-            'detection_outcome': 'false_positive' if false_positive else 'true_positive',
-            'classification_reason': classification_reason,
-            'classified_at': now,
             'resolved_at': now,
             'next_action_at': None,
         })
+        # A resolução do atendimento mantém a origem da falha de detecção.
+        if not manual_miss:
+            updates.update({
+                'false_positive': false_positive,
+                'detection_outcome': 'false_positive' if false_positive else 'true_positive',
+                'classification_reason': classification_reason,
+                'classified_at': now,
+            })
     elif command == 'close':
         if not incident.get('resolution_code'):
             raise InvalidTransition('Encerrar exige resolução registrada')

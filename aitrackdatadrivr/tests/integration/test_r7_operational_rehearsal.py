@@ -1,0 +1,573 @@
+"""Mede incidentes a partir dos simuladores e exercita a fila com sessões reais."""
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+from secrets import token_hex
+from shutil import which
+import socketserver
+from threading import Barrier, Thread
+from time import monotonic
+
+import mysql.connector
+import pytest
+
+from scripts.run_local_recovery_drill import Database, PROJECT
+from server.score_evaluation import wilson_interval
+from test_simulator_flow_isolated_mysql import BASE_SCHEMA, SEED
+from test_tenant_homologation_isolated_mysql import Session
+
+
+CENTER = (-46.63330, -23.55050)
+INSIDE_EDGE = (-46.63085, -23.55050)
+OUTSIDE_EDGE = (-46.62985, -23.55050)
+OUTCOMES = ('tp', 'fp', 'fn', 'tn')
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    incident_type: str
+    expected: bool
+    label_basis: str
+    speeds: tuple
+    step_seconds: int = 1
+    headings: tuple = ()
+    coordinates: tuple = ()
+    geometry: str = ''
+    speed_limit: int | None = None
+    delay_minutes: int = 0
+    severity: str = 'medium'
+    control: bool = False
+
+    def telemetry(self):
+        coordinates = self.coordinates or tuple(
+            (CENTER[0] + index * 0.00012, CENTER[1]) for index in range(len(self.speeds))
+        )
+        return zip(coordinates, self.speeds, self.headings or (90,) * len(self.speeds), strict=True)
+
+
+# Rótulos expressam as condições do roteiro, antes de consultar qualquer
+# detector. Em cerca, distinguem o movimento real do erro de GPS injetado.
+BEHAVIOR_SCENARIOS = (
+    Scenario('brake-dense', 'harsh_brake', True, 'Frenagem de 66 para 31 km/h em 1 s.',
+             (70, 66, 31), severity='high', control=True),
+    Scenario('brake-sparse', 'harsh_brake', True, 'Frenagem de 65 para 28 km/h em 2 s. Só duas amostras.',
+             (65, 28), step_seconds=2, severity='high'),
+    Scenario('brake-smooth', 'harsh_brake', False, 'Desaceleração suave de 3 km/h em 2 s.',
+             (55, 53, 52), control=True),
+    Scenario('accel-dense', 'harsh_accel', True, 'Aceleração de 25 para 60 km/h em 1 s.',
+             (20, 25, 60), severity='high', control=True),
+    Scenario('accel-sparse', 'harsh_accel', True, 'Aceleração de 18 para 49 km/h em 2 s. Só duas amostras.',
+             (18, 49), step_seconds=2, severity='high'),
+    Scenario('accel-smooth', 'harsh_accel', False, 'Aceleração suave de 3 km/h em 2 s.',
+             (28, 30, 31), control=True),
+    Scenario('speed-over-80', 'speeding', True, '95 km/h sustentados em via de 80 km/h.',
+             (95, 95, 95), step_seconds=3, speed_limit=80, severity='high'),
+    Scenario('speed-below-100', 'speeding', False, '86 km/h sustentados em via de 100 km/h.',
+             (86, 86, 86), step_seconds=3, speed_limit=100),
+    Scenario('speed-over-30', 'speeding', True, '48 km/h sustentados em via de 30 km/h.',
+             (48, 48, 48), step_seconds=3, speed_limit=30, severity='high'),
+    Scenario('speed-below-80', 'speeding', False, '69 km/h sustentados em via de 80 km/h.',
+             (69, 69, 69), step_seconds=3, speed_limit=80, control=True),
+    Scenario('turn-at-speed', 'sharp_turn', True, 'Mudança de 90° em 4 s a 60 km/h.',
+             (60,) * 5, headings=(0, 15, 43, 67, 90), severity='high'),
+    Scenario('turn-north-wrap', 'sharp_turn', False, 'Curva suave de 4° cruzando o norte.',
+             (45,) * 5, headings=(358, 359, 0, 1, 2), control=True),
+    Scenario('turn-sparse', 'sharp_turn', True, 'Mudança de 90° em 3 s a 60 km/h. Só quatro amostras.',
+             (60,) * 4, headings=(0, 30, 58, 90), severity='high'),
+)
+
+GEOFENCE_SCENARIOS = (
+    Scenario('circle-exit', 'geofence_violation', True, 'Veículo sai do círculo e permanece fora.',
+             (33,) * 4, step_seconds=10, coordinates=(INSIDE_EDGE, OUTSIDE_EDGE, OUTSIDE_EDGE, OUTSIDE_EDGE),
+             geometry='circle', severity='critical', control=True),
+    Scenario('polygon-exit', 'geofence_violation', True, 'Veículo sai do polígono e permanece fora.',
+             (33,) * 4, step_seconds=10, coordinates=(INSIDE_EDGE, OUTSIDE_EDGE, OUTSIDE_EDGE, OUTSIDE_EDGE),
+             geometry='polygon', severity='critical', control=True),
+    Scenario('fence-single-gps-jump', 'geofence_violation', False, 'Veículo permanece dentro. Uma fixação GPS indica saída.',
+             (25,) * 4, step_seconds=10, coordinates=(INSIDE_EDGE, OUTSIDE_EDGE, INSIDE_EDGE, INSIDE_EDGE),
+             geometry='circle', control=True),
+    Scenario('fence-double-gps-jump', 'geofence_violation', False, 'Veículo permanece dentro. Duas fixações consecutivas indicam saída.',
+             (25,) * 5, step_seconds=10, coordinates=(INSIDE_EDGE, OUTSIDE_EDGE, OUTSIDE_EDGE, INSIDE_EDGE, INSIDE_EDGE),
+             geometry='circle'),
+    Scenario('fence-brief-exit', 'geofence_violation', True, 'Veículo realmente cruza a cerca e retorna antes da segunda amostra fora.',
+             (33,) * 4, step_seconds=10, coordinates=(INSIDE_EDGE, OUTSIDE_EDGE, INSIDE_EDGE, INSIDE_EDGE),
+             geometry='polygon', severity='critical'),
+)
+DELAYED_DIRIJABEM = Scenario(
+    'brake-delayed', 'harsh_brake', True, 'Frenagem de 66 para 31 km/h em 1 s, recebida oito minutos depois.',
+    (70, 66, 31), delay_minutes=8, severity='high',
+)
+
+
+@pytest.fixture(scope='module')
+def r7(tmp_path_factory):
+    if not all(which(name) for name in ('mariadb-install-db', 'mariadbd', 'mariadb')):
+        pytest.skip('binários MariaDB local indisponíveis')
+    db = Database(tmp_path_factory.mktemp('r7-rehearsal') / 'mariadb')
+    with db.start(), pytest.MonkeyPatch.context() as patch:
+        patch.chdir(PROJECT)
+        for setting in ('OPERATION', 'TRACKER', 'DIRIJABEM'):
+            patch.setenv(f'AITRACK_{setting}_MODE', 'simulation')
+        patch.setenv('AITRACK_COOKIE_SECURE', 'false')
+        db.sql(BASE_SCHEMA.encode())
+        for number in (3, 6, *range(10, 69)):
+            migration, = (PROJECT / 'migrations').glob(f'{number:03}_*.sql')
+            db.sql((b'USE tracker;\n' if number == 3 else b'') + migration.read_bytes())
+        db.sql(SEED.encode())
+        original_connect = mysql.connector.connect
+
+        def connect_private(**config):
+            schema = config.get('database') or 'tracker'
+            assert schema in {'tracker', 'monitoramento', 'dirijabem'}
+            return original_connect(database=schema, user=db.user, unix_socket=str(db.socket),
+                                    use_pure=True, connection_timeout=3)
+
+        patch.setattr(mysql.connector, 'connect', connect_private)
+        patch.setattr(mysql.connector.pooling, 'connect', connect_private)
+        from server import db_handler
+        from server.api import app
+        from server.auth_service import create_user
+
+        class PrivatePool:
+            def get_connection(self):
+                return connect_private(database='tracker')
+
+        patch.setattr(db_handler, 'cnx_pool', PrivatePool())
+        patch.setattr(db_handler, 'USE_FILE_STORAGE', False)
+        password = 'Isolada-' + token_hex(16)
+        for user, role in (('op1', 'operator'), ('op2', 'operator'), ('supervisor', 'supervisor')):
+            create_user(f'{user}@homologacao.invalid', f'Ensaio {user}', password, 'ensaio', role)
+        yield db, app, password
+
+
+def _register_vehicle(db, source, vehicle):
+    tracker_id, driver_id = f'R7-TRK-{vehicle}', 9000 + vehicle
+    plate = f'R7A{vehicle:04d}' if source == 'tracker' else f'SIMD{vehicle}'
+    with db.connect() as conn, conn.cursor() as cursor:
+        cursor.execute('INSERT INTO monitoramento.veiculos (id,public_id,placa) VALUES (%s,UUID(),%s)',
+                       (vehicle, plate))
+        if source == 'tracker':
+            cursor.execute('INSERT INTO tracker.veiculos VALUES (%s,%s,%s)', (vehicle, plate, tracker_id))
+            cursor.executemany("""
+                INSERT INTO monitoramento.veiculo_identidades
+                    (vehicle_id,fonte_codigo,tipo_identidade,valor_externo) VALUES (%s,'tracker',%s,%s)
+            """, [(vehicle, 'device_id', tracker_id), (vehicle, 'vehicle_id', str(vehicle))])
+            external_type, external_id = 'device_id', tracker_id
+        else:
+            cursor.execute('INSERT INTO dirijabem.usuario VALUES (%s,%s)', (driver_id, f'Motorista {vehicle}'))
+            cursor.execute('INSERT INTO monitoramento.motoristas(id,public_id) VALUES (%s,UUID())', (driver_id,))
+            cursor.execute("""
+                INSERT INTO monitoramento.motorista_identidades
+                    (driver_id,fonte_codigo,tipo_identidade,valor_externo) VALUES (%s,'dirijabem','user_id',%s)
+            """, (driver_id, str(driver_id)))
+            cursor.execute("""
+                INSERT INTO monitoramento.veiculo_motorista_vinculos
+                    (vehicle_id,driver_id,fonte_codigo,valido_desde) VALUES (%s,%s,'dirijabem','2020-01-01')
+            """, (vehicle, driver_id))
+            external_type, external_id = 'user_id', driver_id
+        cursor.execute("""
+            INSERT INTO monitoramento.tenant_source_bindings
+                (tenant_id,source_code,external_type,external_value) VALUES (42,%s,%s,%s)
+        """, (source, external_type, str(external_id)))
+        conn.commit()
+    return external_id
+
+
+def _register_fence(vehicle, geometry):
+    from server import geofence_assignment_db, geofence_db
+    from server.geofence_geometry import normalize_geometry
+
+    if geometry == 'circle':
+        shape = {'type': 'Circle', 'center': list(CENTER), 'radius_meters': 300}
+    else:
+        shape = {'type': 'Polygon', 'coordinates': [[
+            [-46.6370, -23.5530], [-46.6303, -23.5530], [-46.6303, -23.5480],
+            [-46.6370, -23.5480], [-46.6370, -23.5530],
+        ]]}
+    fence = geofence_db.create_geofence({
+        'nome': f'Cerca R7 {vehicle}', 'regra': 'allowed', 'status': 'active',
+        'actor_id': 'r7-facilitador', 'change_reason': 'Cenário sintético R7',
+    }, normalize_geometry(shape), tenant_id=42)
+    geofence_assignment_db.assign_target(fence['public_id'], {
+        'target_type': 'vehicle', 'target_id': vehicle, 'actor_id': 'r7-facilitador',
+    })
+
+
+def _send_tracker(receiver, external_id, scenario, start):
+    from simulator import get_suntech_packet
+    from tracker_scenario_simulator import send_packet
+
+    for index, ((lon, lat), speed, heading) in enumerate(scenario.telemetry()):
+        observed = start + timedelta(seconds=index * scenario.step_seconds)
+        send_packet(get_suntech_packet(external_id, lat, lon, speed, heading, 1, 13.8,
+                                       observed_at=observed), *receiver.server_address)
+        receiver.handle_request()
+
+
+def _send_dirijabem(patch, vehicle, external_id, scenario, start):
+    from dirijabem_continuous_simulator import VirtualDriver
+
+    driver = VirtualDriver(vehicle, external_id, profile='excellent')
+    points = []
+    previous_heading = None
+    for coords, speed, heading in scenario.telemetry():
+        delta = 0.0 if previous_heading is None else (heading - previous_heading + 180) % 360 - 180
+        points.append({'coords': coords, 'VELATU': speed, 'ACELLINATU': 0.0, 'VARDIRATU': delta})
+        previous_heading = heading
+    with patch.context() as scoped:
+        scoped.setattr(driver.route_generator, 'generate_route', lambda **_: points)
+        scoped.setattr(driver.route_generator, 'inject_realistic_events', lambda values, **_: values)
+        driver.start_new_trip()
+        assert driver.current_codvia is not None
+        for index in range(len(points)):
+            assert driver.emit_next_point(observed_at=start + timedelta(seconds=index * scenario.step_seconds))
+
+
+def _metrics(rows):
+    counts = Counter(row['outcome'] for row in rows)
+    metrics = {key: counts[key] for key in OUTCOMES}
+    for rate, error, comparator in (('fpr', 'fp', 'tn'), ('fnr', 'fn', 'tp')):
+        total = counts[error] + counts[comparator]
+        metrics[rate] = counts[error] / total if total else None
+        metrics[rate + '_ci95'] = wilson_interval(counts[error], total)
+    return metrics
+
+
+def _write_evidence(name, data):
+    directory = os.getenv('AITRACK_R7_EVIDENCE')
+    if directory:
+        target = Path(directory)
+        target.mkdir(parents=True, exist_ok=True)
+        (target / f'{name}.json').write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n')
+
+
+class TrackerReceiver(socketserver.BaseRequestHandler):
+    def handle(self):
+        from server import socket_server
+        socket_server.handle_connection(self.request, self.client_address)
+
+
+def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
+    from server import behavioral_engine, dirijabem_geofence_ingestor, geofence_engine
+
+    db, app, password = r7
+    supervisor = Session(app, 'supervisor', password)
+    behavioral_engine.reset_all()
+    geofence_engine.clear_assignment_cache()
+    monkeypatch.setattr(geofence_engine, 'CONFIRMATION_SAMPLES', 2)
+    scenarios = [(source, scenario) for source in ('tracker', 'dirijabem')
+                 for scenario in (*BEHAVIOR_SCENARIOS, *GEOFENCE_SCENARIOS)]
+    scenarios.append(('dirijabem', DELAYED_DIRIJABEM))
+    counts = Counter()
+    try:
+        assert dirijabem_geofence_ingestor.poll_once() == 0
+        with socketserver.TCPServer(('127.0.0.1', 0), TrackerReceiver) as receiver:
+            receiver.timeout = 4
+            for vehicle_id, (source, scenario) in enumerate(scenarios, 100):
+                external_id = _register_vehicle(db, source, vehicle_id)
+                if scenario.geometry:
+                    _register_fence(vehicle_id, scenario.geometry)
+                start = datetime.now().replace(microsecond=0) - timedelta(
+                    seconds=50, minutes=scenario.delay_minutes,
+                )
+                if source == 'tracker':
+                    _send_tracker(receiver, external_id, scenario, start)
+                else:
+                    _send_dirijabem(monkeypatch, vehicle_id, external_id, scenario, start)
+                counts[source] += len(scenario.speeds)
+        assert dirijabem_geofence_ingestor.poll_once() == counts['dirijabem']
+        queue = supervisor.get('/api/incidents?limit=100')
+        assert queue['total'] == len(queue['incidents'])
+        before = {i['id']: i['event_count'] for i in queue['incidents']}
+        assert dirijabem_geofence_ingestor.poll_once() == 0
+        assert {i['id']: i['event_count'] for i in supervisor.get('/api/incidents?limit=100')['incidents']} == before
+
+        with db.connect() as connection, connection.cursor() as cursor:
+            cursor.execute('SELECT COUNT(*) FROM tracker.localizacao WHERE FK_VEICOD >= 100')
+            assert cursor.fetchone()[0] == counts['tracker']
+            cursor.execute('SELECT COUNT(*) FROM dirijabem.localizacaodados')
+            assert cursor.fetchone()[0] == counts['dirijabem']
+            cursor.execute("SELECT COUNT(*) FROM monitoramento.source_position_receipts WHERE source_code='dirijabem'")
+            assert cursor.fetchone()[0] == counts['dirijabem']
+            cursor.execute('SELECT COUNT(*) FROM monitoramento.action_queue')
+            assert cursor.fetchone()[0] == 0
+
+        by_vehicle = {}
+        for incident in queue['incidents']:
+            by_vehicle.setdefault(incident['vehicle_id'], []).append(incident)
+        rows = []
+        for vehicle_id, (source, scenario) in enumerate(scenarios, 100):
+            observed = by_vehicle.get(vehicle_id, [])
+            assert all(i['primary_source'] == source for i in observed)
+            detections = [i for i in observed if i['incident_type'] == scenario.incident_type]
+            detected = bool(detections)
+            if scenario.control:
+                assert detected == scenario.expected, (source, scenario.name)
+            outcome = ('tp' if detected else 'fn') if scenario.expected else ('fp' if detected else 'tn')
+            rows.append({
+                'case_id': f'{source}:{scenario.name}', 'source': source,
+                'incident_type': scenario.incident_type, 'expected_event': scenario.expected,
+                'severity': scenario.severity, 'label_basis': scenario.label_basis,
+                'speed_kmh': scenario.speeds, 'cadence_seconds': scenario.step_seconds,
+                'heading_deg': scenario.headings, 'coordinates': scenario.coordinates,
+                'geometry': scenario.geometry or None, 'scenario_speed_limit_kmh': scenario.speed_limit,
+                'delay_minutes': scenario.delay_minutes,
+                'incident_ids': [i['id'] for i in detections],
+                'all_observed_incident_types': dict(Counter(i['incident_type'] for i in observed)),
+                'outcome': outcome,
+            })
+
+        _write_evidence('deteccao', {
+            'schema_version': 'r7-detector-rehearsal.v1', 'case_count': len(rows),
+            'transport': {'tracker': 'Suntech TCP loopback', 'dirijabem': 'VirtualDriver e polling MariaDB'},
+            'generated_at': datetime.now(timezone.utc).isoformat(), 'source_points': dict(counts),
+            'dirijabem_points_on_second_poll': 0, 'automatic_incident_count': len(before),
+            'external_deliveries': 0, 'metrics': _metrics(rows),
+            'by_source': {source: _metrics([row for row in rows if row['source'] == source])
+                          for source in ('tracker', 'dirijabem')},
+            'by_source_and_class': {
+                f'{source}:{kind}': _metrics([row for row in rows
+                                             if row['source'] == source and row['incident_type'] == kind])
+                for source in ('tracker', 'dirijabem')
+                for kind in sorted({row['incident_type'] for row in rows})
+            },
+            'cases': rows,
+        })
+    finally:
+        behavioral_engine.reset_all()
+        geofence_engine.clear_assignment_cache()
+
+
+def _resolve_manual_miss_in_browser(app, password, incident):
+    from playwright.sync_api import expect, sync_playwright
+    from werkzeug.middleware.shared_data import SharedDataMiddleware
+    from werkzeug.serving import make_server
+
+    static = SharedDataMiddleware(app, {'/': os.environ['AITRACK_R7_FRONTEND_DIST']})
+
+    def serve(environ, start_response):
+        if environ['PATH_INFO'] == '/':
+            environ['PATH_INFO'] = '/index.html'
+        return static(environ, start_response)
+
+    with make_server('127.0.0.1', 0, serve, threaded=True) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        origin = f'http://127.0.0.1:{server.server_port}'
+        try:
+            with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+                page = browser.new_page(viewport={'width': 1440, 'height': 960}, locale='pt-BR')
+                page.route('**/*', lambda route: (
+                    route.continue_() if route.request.url.startswith(origin + '/') else route.abort()
+                ))
+                page.goto(origin)
+                page.get_by_label('E-mail').fill('supervisor@homologacao.invalid')
+                page.get_by_label('Senha', exact=True).fill(password)
+                page.get_by_role('button', name='Entrar', exact=True).click()
+                page.get_by_role('button', name='Incidentes', exact=False).click()
+                page.get_by_role('button', name=incident['title'], exact=True).click()
+                expect(page.get_by_role('heading', name='Encerrar atendimento')).to_be_visible()
+                expect(page.get_by_role('button', name='Classificar como falso positivo')).to_have_count(0)
+                page.get_by_label('Motivo do encerramento').select_option('expected_event_validated')
+                page.get_by_label('Justificativa do encerramento').fill('Fato confirmado e enviado para revisão.')
+                close_task = page.get_by_role('button', name='Concluir atendimento')
+                close_task.scroll_into_view_if_needed()
+                if directory := os.getenv('AITRACK_R7_EVIDENCE'):
+                    page.screenshot(path=Path(directory) / 'encerramento-falso-negativo.png')
+                with page.expect_response(lambda res: res.url.endswith(
+                    f"/api/incidents/{incident['id']}/resolve"
+                ) and res.request.method == 'POST') as response:
+                    close_task.click()
+                assert response.value.status == 200, response.value.text()
+                expect(page.get_by_role('heading', name='Encerrar atendimento')).to_have_count(0)
+                expect(page.get_by_text('Falso negativo', exact=True)).to_be_visible()
+                return response.value.json()['incident']
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+
+
+def test_concurrent_authenticated_operators_and_supervisor_review(r7):
+    from server.incident_correlator import correlate_episode
+
+    db, app, password = r7
+    session = {role: Session(app, role, password) for role in ('op1', 'op2', 'supervisor')}
+    supervisor = session['supervisor']
+    now = datetime.now(timezone.utc)
+    with db.connect() as connection, connection.cursor(dictionary=True) as cursor:
+        manual_review = correlate_episode(cursor, {
+            'source': 'tracker', 'device_id': 'SIM-A02', 'episode_id': 'r7-operator-fp',
+            'type': 'speeding', 'timestamp': now, 'severity': 'high',
+            'speed_limit': 80, 'speed': 86,
+        })
+        incident_id = manual_review['incident_id']
+        assert manual_review['incident_created']
+        connection.commit()
+    incident_path = f'/api/incidents/{incident_id}'
+    concurrent_path = incident_path + '/acknowledge'
+    new = supervisor.get(incident_path)['incident']
+    barrier = Barrier(2)
+
+    def acknowledge(operator):
+        current = session[operator]
+        token = current.client.get_cookie('aitrack_csrf').value
+        payload = {'expected_version': new['version'], 'idempotency_key': f'r7-ack:{operator}'}
+        barrier.wait(timeout=8)
+        start = monotonic()
+        response = current.client.post(concurrent_path, json=payload, headers={'X-CSRF-Token': token})
+        return operator, response.status_code, response.get_json(), round((monotonic() - start) * 1000, 3)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(acknowledge, ('op1', 'op2')))
+    assert sorted(result[1] for result in results) == [200, 409]
+    winner, _, accepted, _ = next(row for row in results if row[1] == 200)
+    loser, _, rejected, _ = next(row for row in results if row[1] == 409)
+    assert rejected['code'] == 'INCIDENT_VERSION_CONFLICT'
+    assert accepted['incident']['version'] == new['version'] + 1
+    retry = session[winner].post(concurrent_path, {
+        'expected_version': new['version'], 'idempotency_key': f'r7-ack:{winner}',
+    }, 200)['incident']
+    assert retry['idempotent_replay']
+    reloaded = session[loser].get(incident_path)['incident']
+    transitions = [entry for entry in reloaded['timeline'] if entry['entry_type'] == 'status_changed']
+    assert len(transitions) == 1
+    assert transitions[0]['actor_id'] == session[winner].me['user']['public_id']
+    assert reloaded['version'] == retry['version'] and reloaded['status'] == 'triage'
+
+    review = {'expected_version': reloaded['version'], 'idempotency_key': 'r7-supervisor-fp',
+              'classification_reason': 'incorrect_rule',
+              'resolution_notes': 'Via sintética tem limite de 100 km/h. Velocidade registrada: 86 km/h.'}
+    session[loser].post(incident_path + '/false-positive', review, 403)
+    fp = supervisor.post(incident_path + '/false-positive', review, 200)['incident']
+    assert fp['detection_outcome'] == 'false_positive' and fp['status'] == 'resolved'
+    assert fp['classified_by'] == supervisor.me['user']['public_id']
+
+    report = {
+        'vehicle_id': 2, 'incident_type': 'sharp_turn', 'title': 'Curva de risco ausente da fila',
+        'notes': 'Gabarito do cenário Dirija Bem confirma a curva a 60 km/h.',
+        'severity': 'high', 'classification_reason': 'unsupported_scenario',
+        'occurred_at': now.isoformat(), 'idempotency_key': 'r7-supervisor-fn',
+    }
+    fn = supervisor.post('/api/incidents/false-negatives', report)['incident']
+    assert fn['detection_outcome'] == 'false_negative' and fn['status'] == 'triage'
+    assert supervisor.post('/api/incidents/false-negatives', report)['incident']['idempotent_replay']
+    fn_path = f"/api/incidents/{fn['id']}"
+    rejected_review = supervisor.post(fn_path + '/false-positive', {
+        **review, 'expected_version': fn['version'], 'idempotency_key': 'r7-fn-as-fp',
+    }, 422)
+    assert rejected_review['code'] == 'INVALID_INCIDENT_TRANSITION'
+    used_browser = bool(os.getenv('AITRACK_R7_FRONTEND_DIST'))
+    if used_browser:
+        result = _resolve_manual_miss_in_browser(app, password, fn)
+    else:
+        result = supervisor.post(fn_path + '/resolve', {
+            'expected_version': fn['version'], 'idempotency_key': 'r7-supervisor-close-fn',
+            'classification_reason': 'expected_event_validated',
+            'resolution_code': 'no_further_action', 'resolution_notes': 'Fato confirmado e enviado para revisão.',
+        }, 200)['incident']
+    assert result['status'] == 'resolved'
+    assert result['detection_outcome'] == 'false_negative'
+    assert result['classification_reason'] == 'unsupported_scenario'
+    assert result['classified_at'] == fn['classified_at']
+    assert result['classified_by'] == fn['classified_by']
+
+    with db.connect() as connection, connection.cursor() as cursor:
+        cursor.execute('SELECT COUNT(*) FROM monitoramento.action_queue')
+        assert cursor.fetchone()[0] == 0
+    _write_evidence('operacao', {
+        'schema_version': 'r7-operator-technical-rehearsal.v1',
+        'generated_at': datetime.now(timezone.utc).isoformat(),
+        'participants': 'três sessões de ensaio comandadas pelo teste',
+        'race': [{'session': op, 'http_status': status, 'request_elapsed_ms': elapsed}
+                 for op, status, _, elapsed in results],
+        'persisted_acknowledgements': 1, 'idempotent_acknowledgement_replay': True,
+        'second_operator_reloaded_version': reloaded['version'],
+        'classification': {'false_positive_id': fp['id'], 'false_negative_id': fn['id'],
+                           'false_negative_preserved_after_resolution': True},
+        'closed_manual_miss_on_chromium': used_browser, 'external_deliveries': 0,
+    })
+
+
+def test_tracker_source_outage_does_not_open_vehicle_offline_episodes(r7):
+    from server import behavioral_engine, detector_policy_db, health_service, offline_detector, security_state_db
+
+    db, _, _ = r7
+    targets = (180, 181)
+    for vehicle in targets:
+        _register_vehicle(db, 'tracker', vehicle)
+    db.sql(b"""
+        INSERT INTO monitoramento.vehicle_security_state (
+            vehicle_id, changed_by_type, changed_by_id, changed_by_name, authorization_basis, reason
+        ) VALUES (180,'system','r7','R7','migration','Fixture R7'),
+                 (181,'system','r7','R7','migration','Fixture R7');
+        UPDATE monitoramento.health_components SET status='healthy' WHERE critical=TRUE;
+        UPDATE monitoramento.integration_health SET status='healthy',last_success_at=NOW(6);
+    """)
+    with db.connect() as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT id FROM monitoramento.detector_policies WHERE policy_key='vehicle-offline'")
+        policy_id, = cursor.fetchone()
+    detector_policy_db.activate_policy(policy_id, 'r7-facilitador', 'Exercício isolado R7')
+    for vehicle in targets:
+        transition = security_state_db.transition(vehicle, {
+            'target_state': 'armed', 'actor': {'type': 'system', 'id': 'r7', 'name': 'Exercício R7'},
+            'authorization_basis': 'scheduled_policy', 'reason': 'Armar apenas ativos do ensaio',
+            'correlation_id': f'r7-arming:{vehicle}', 'expected_version': 1,
+        })
+        assert transition['state'] == 'armed'
+
+    sample = Scenario('r7-source-outage', 'offline', False, 'A integração está indisponível.', (35,))
+    behavioral_engine.reset_all()
+    try:
+        with socketserver.TCPServer(('127.0.0.1', 0), TrackerReceiver) as receiver:
+            receiver.timeout = 4
+            for vehicle in targets:
+                _send_tracker(receiver, f'R7-TRK-{vehicle}', sample, datetime.now())
+            live = datetime.now()
+            db.sql(b"""
+                UPDATE monitoramento.integration_health
+                   SET last_success_at=NOW(6)-INTERVAL 181 SECOND
+                 WHERE source_code='tracker';
+            """)
+            suppressions = []
+            for second in (0, 5):
+                evaluated = offline_detector.evaluate_due(now=live + timedelta(seconds=second))
+                selected = [row for row in evaluated if row['vehicle_id'] in targets]
+                assert len(selected) == 2
+                assert all(row['suppressed'] == 'integration_outage' and row['action'] is None
+                           for row in selected)
+                suppressions.extend(selected)
+            # readiness atual usa o estado da integração. A falta de frescor
+            # é uma dimensão separada e precisa ficar registrada como achado.
+            stale_ready = health_service.readiness()['status']
+            for vehicle in targets:
+                _send_tracker(receiver, f'R7-TRK-{vehicle}', sample, datetime.now())
+            recovered = [row for row in offline_detector.evaluate_due(now=live + timedelta(seconds=6))
+                         if row['vehicle_id'] in targets]
+            assert len(recovered) == 2 and all(row['state'] == 'normal' for row in recovered)
+
+        with db.connect() as conn, conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT COUNT(*) FROM monitoramento.detector_episodes
+                 WHERE episode_type='offline' AND vehicle_id IN (180,181)
+            """)
+            assert cursor.fetchone()[0] == 0
+            cursor.execute("""
+                SELECT COUNT(*) FROM monitoramento.incidents WHERE vehicle_id IN (180,181)
+            """)
+            assert cursor.fetchone()[0] == 0
+        _write_evidence('origem-tracker', {
+            'schema_version': 'r7-source-outage-rehearsal.v1',
+            'generated_at': datetime.now(timezone.utc).isoformat(), 'armed_vehicles': len(targets),
+            'consecutive_checks': 2, 'suppression_count': len(suppressions),
+            'reported_source_age_seconds': 181, 'readiness_with_stale_tracker_status_unchanged': stale_ready,
+            'offline_vehicle_episodes': 0, 'incidents_for_these_vehicles': 0,
+            'normal_vehicles_after_new_packets': len(recovered),
+        })
+    finally:
+        behavioral_engine.reset_all()

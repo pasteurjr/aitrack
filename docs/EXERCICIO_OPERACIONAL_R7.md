@@ -48,6 +48,14 @@ RPO zero só vale para registros cuja confirmação já foi enviada ao produtor.
 
 Interromper, desabilitar workers pelo procedimento de homologação e chamar o supervisor se ocorrer qualquer acesso a alvo externo, entrega real, perda sem explicação, duplicação, inconsistência de identidade ou incapacidade de restaurar o estado seguro.
 
+## Rodadas com a equipe
+
+1. **Até 25 minutos.** Executar os cenários 1 a 4. Registrar quando cada operador detectou a falha, reconheceu o incidente, recarregou após conflito ou escalou ao supervisor.
+2. **Até 25 minutos.** Executar os cenários 5 a 8. O supervisor anota a hora de início, a hora de pronto da API e dos workers e a decisão de liberar a fila. O operador de reconciliação preenche IDs, contagens e divergências.
+3. **Até 20 minutos.** Após as duas rodadas, comparar as decisões com o gabarito, revisar os falsos positivos e falsos negativos por fonte e classe e registrar cada discordância. A linha de base técnica foi executada com 37 cenários, 3 falsos positivos e 11 falsos negativos. [Relatório e gabarito técnico](VALIDACAO_R7_5_DE_6_2026-12-11.md)
+
+Durante o exercício, o facilitador guarda o gabarito até o encerramento da triagem. O supervisor encaminha para correção qualquer divergência de detecção, alerta ou dado exibido que afete a decisão de atendimento. Os tempos humanos são contados do evento de início até a ação confirmada no sistema.
+
 ## Registro preenchível
 
 | Campo | Preencher no exercício |
