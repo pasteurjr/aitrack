@@ -9,6 +9,8 @@ from .env_loader import load_dotenv
 from .db_config import database_config
 from . import behavioral_engine
 from . import geofence_engine
+from .behavior_speed_policy import load_vehicle_speed_limit
+from .runtime_environment import build_runtime_environment
 from . import sensor_db
 from . import route_detection_db
 
@@ -137,10 +139,19 @@ def save_location(data, addr):
             position_data = {
                 'lat': lat,
                 'lon': lon,
-                'speed': speed if speed is not None else 0,
-                'heading': heading if heading is not None else 0,
+                'speed': speed,
+                'heading': heading,
                 'timestamp': timestamp if isinstance(timestamp, datetime) else datetime.now()
             }
+
+            rule = load_vehicle_speed_limit(cursor, 'tracker', {
+                'device_id': device_id, 'timestamp': position_data['timestamp'],
+            })
+            conn.commit()
+            if rule:
+                position_data.update(rule)
+            elif build_runtime_environment()['mode'] != 'simulation':
+                position_data['speed_limit'] = None
 
             # Adiciona ao histórico e detecta eventos
             behavioral_engine.add_position(device_id_for_engine, position_data)

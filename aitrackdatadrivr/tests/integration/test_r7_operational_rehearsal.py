@@ -146,7 +146,8 @@ def r7(tmp_path_factory):
         patch.setattr(db_handler, 'cnx_pool', PrivatePool())
         patch.setattr(db_handler, 'USE_FILE_STORAGE', False)
         password = 'Isolada-' + token_hex(16)
-        for user, role in (('op1', 'operator'), ('op2', 'operator'), ('supervisor', 'supervisor')):
+        for user, role in (('op1', 'operator'), ('op2', 'operator'), ('supervisor', 'supervisor'),
+                           ('configurator', 'configurator')):
             create_user(f'{user}@homologacao.invalid', f'Ensaio {user}', password, 'ensaio', role)
         yield db, app, password
 
@@ -260,9 +261,18 @@ class TrackerReceiver(socketserver.BaseRequestHandler):
 
 def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
     from server import behavioral_engine, dirijabem_geofence_ingestor, geofence_engine
+    from server.auth_service import create_user
 
     db, app, password = r7
     supervisor = Session(app, 'supervisor', password)
+    configurator = Session(app, 'configurator', password)
+    policy_sample = {
+        'policy_key': 'vehicle-speed-limit', 'detector_type': 'speeding',
+        'scope_type': 'vehicle', 'change_reason': 'Limite operacional do cenário sintético R7',
+    }
+    create_user('other-config@homologacao.invalid', 'Outra empresa', password, 'externa', 'configurator')
+    outside_company = Session(app, 'other-config', password)
+    limits = {}
     behavioral_engine.reset_all()
     geofence_engine.clear_assignment_cache()
     monkeypatch.setattr(geofence_engine, 'CONFIRMATION_SAMPLES', 2)
@@ -278,6 +288,17 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
                 external_id = _register_vehicle(db, source, vehicle_id)
                 if scenario.geometry:
                     _register_fence(vehicle_id, scenario.geometry)
+                if scenario.speed_limit is not None:
+                    policy = configurator.post('/api/detector-policies', {
+                        **policy_sample, 'scope_ref': str(vehicle_id),
+                        'parameters': {'limit_kmh': scenario.speed_limit},
+                    })
+                    activation = configurator.post(f"/api/detector-policies/{policy['id']}/activate", {
+                        'reason': 'Ativação da regra para replay controlado',
+                    }, 200)
+                    assert activation['status'] == 'active'
+                    assert activation['scope_ref'] == f'42:{vehicle_id}'
+                    limits[vehicle_id] = (activation['id'], activation['version_number'])
                 start = datetime.now().replace(microsecond=0) - timedelta(
                     seconds=50, minutes=scenario.delay_minutes,
                 )
@@ -287,6 +308,13 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
                     _send_dirijabem(monkeypatch, vehicle_id, external_id, scenario, start)
                 counts[source] += len(scenario.speeds)
         assert dirijabem_geofence_ingestor.poll_once() == counts['dirijabem']
+        vehicle_id, (policy_id, _) = next(iter(limits.items()))
+        outside_company.post('/api/detector-policies', {
+            **policy_sample, 'scope_ref': str(vehicle_id), 'parameters': {'limit_kmh': 50},
+        }, 400)
+        outside_company.post(f'/api/detector-policies/{policy_id}/activate', {'reason': 'Ensaio'}, 404)
+        assert not any(item['policy_key'] == 'vehicle-speed-limit'
+                       for item in outside_company.get('/api/detector-policies')['policies'])
         queue = supervisor.get('/api/incidents?limit=100')
         assert queue['total'] == len(queue['incidents'])
         before = {i['id']: i['event_count'] for i in queue['incidents']}
@@ -323,8 +351,16 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
             assert all(i['primary_source'] == source for i in observed)
             detections = [i for i in observed if i['incident_type'] == scenario.incident_type]
             detected = bool(detections)
-            if scenario.control:
+            if scenario.control or scenario.speed_limit or scenario.name in {
+                'brake-sparse', 'accel-sparse', 'turn-at-speed', 'turn-sparse',
+            }:
                 assert detected == scenario.expected, (source, scenario.name)
+                if detected:
+                    assert len(detections) == 1, (source, scenario.name)
+            if detected and vehicle_id in limits:
+                context = detections[0]['context_snapshot']
+                assert context['speed_limit'] == scenario.speed_limit
+                assert (context['speed_limit_policy_id'], context['speed_limit_policy_version']) == limits[vehicle_id]
             expected_review = {
                 'fence-single-gps-jump': 'inconsistent_movement',
                 'fence-double-gps-jump': 'inconsistent_movement',
@@ -341,6 +377,8 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
                 'severity': scenario.severity, 'label_basis': scenario.label_basis,
                 'speed_kmh': scenario.speeds, 'cadence_seconds': scenario.step_seconds,
                 'heading_deg': scenario.headings, 'coordinates': scenario.coordinates,
+                'speed_rule': ({'policy_id': limits[vehicle_id][0], 'version': limits[vehicle_id][1]}
+                               if vehicle_id in limits else None),
                 'geometry': scenario.geometry or None, 'scenario_speed_limit_kmh': scenario.speed_limit,
                 'delay_minutes': scenario.delay_minutes,
                 'incident_ids': [i['id'] for i in detections],
@@ -366,7 +404,7 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
             'cases': rows,
         })
         if os.getenv('AITRACK_R7_FRONTEND_DIST'):
-            _check_crossing_reviews_in_browser(app, password)
+            _check_detection_in_browser(app, password)
     finally:
         behavioral_engine.reset_all()
         geofence_engine.clear_assignment_cache()
@@ -405,7 +443,7 @@ def _r7_browser(app, password):
             thread.join(timeout=5)
 
 
-def _check_crossing_reviews_in_browser(app, password):
+def _check_detection_in_browser(app, password):
     from playwright.sync_api import expect
 
     with _r7_browser(app, password) as page:
@@ -418,6 +456,14 @@ def _check_crossing_reviews_in_browser(app, password):
         short.first.scroll_into_view_if_needed()
         if directory := os.getenv('AITRACK_R7_EVIDENCE'):
             page.screenshot(path=Path(directory) / 'evidencia-cerca-revisao.png')
+        page.get_by_role('button', name='Incidentes', exact=False).click()
+        limit_details = page.get_by_text(
+            'Velocidade de 48 km/h acima do limite operacional de 30 km/h.', exact=True,
+        )
+        expect(limit_details).to_have_count(2)
+        limit_details.first.scroll_into_view_if_needed()
+        if directory:
+            page.screenshot(path=Path(directory) / 'incidentes-limite-operacional.png')
 
 
 def _resolve_manual_miss_in_browser(app, password, incident):

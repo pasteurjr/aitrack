@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 from collections import deque
 import os
+from math import isfinite
 import logging
 import threading
 import mysql.connector
@@ -36,7 +37,6 @@ _state_lock = threading.RLock()
 HARSH_ACCEL_THRESHOLD_MS2 = 15.0 / 3.6 / 3.0  # equivalente a 15 km/h em 3 s
 HARSH_BRAKE_THRESHOLD_MS2 = 20.0 / 3.6 / 3.0  # equivalente a 20 km/h em 3 s
 SPEEDING_THRESHOLD = 80.0      # km/h
-SPEEDING_RELEASE_THRESHOLD = 75.0  # km/h; histerese para encerrar o episódio
 SHARP_TURN_THRESHOLD_DEG_PER_SEC = 45.0 / 5.0  # equivalente a 45 graus em 5 s
 DETECTOR_RELEASE_RATIO = 0.6
 DETECTOR_COOLDOWN_SECONDS = float(os.getenv('AITRACK_DETECTOR_COOLDOWN_SECONDS', '30'))
@@ -69,6 +69,33 @@ def _elapsed_seconds(previous: Dict, current: Dict) -> Optional[float]:
     return current_ts - previous_ts
 
 
+def valid_speed(value):
+    if value is None:
+        return None
+    try:
+        speed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return speed if isfinite(speed) and 0 <= speed <= 250 else None
+
+
+def _longitudinal_sample(current, history):
+    if len(history) >= 3:
+        reference = history[-3]
+    elif len(history) == 2:
+        latest_time = _timestamp_seconds(history[-1].get('timestamp'))
+        current_time = _timestamp_seconds(current.get('timestamp'))
+        reference = history[-2] if latest_time == current_time else history[-1]
+    else:
+        return None
+    elapsed = _elapsed_seconds(reference, current)
+    previous_speed = valid_speed(reference.get('speed'))
+    speed = valid_speed(current.get('speed'))
+    if elapsed is None or not 0.5 <= elapsed <= 10 or previous_speed is None or speed is None:
+        return None
+    return previous_speed, speed, elapsed
+
+
 def _heading_delta(previous_heading: float, current_heading: float) -> float:
     """Calcula a menor variação angular, inclusive na passagem 359→0."""
     change = abs(current_heading - previous_heading) % 360
@@ -85,6 +112,10 @@ def _episode_id(device_id: str, event_type: str, timestamp) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"aitrack:{device_id}:{event_type}:{timestamp}"))
 
 
+def speed_release_limit(limit):
+    return limit - min(5.0, limit / 10)
+
+
 def _detect_speeding_episode(
     device_id: str,
     current: Dict,
@@ -92,21 +123,27 @@ def _detect_speeding_episode(
 ) -> Optional[Dict]:
     """Emite somente o início de cada episódio contínuo de velocidade."""
     state = detector_state.setdefault('speeding', {'active': False, 'episode_id': None})
-    speed = float(current.get('speed') or 0)
+    speed = valid_speed(current.get('speed'))
+    configured = current.get('speed_limit', SPEEDING_THRESHOLD)
+    policy_id = current.get('speed_limit_policy_id')
+    if state.get('policy_id') != policy_id or state.get('limit') != configured:
+        state.update(active=False, episode_id=None, policy_id=policy_id, limit=configured)
+    if speed is None or configured is None:
+        return None
 
-    if speed < SPEEDING_RELEASE_THRESHOLD:
+    if speed < speed_release_limit(configured):
         state['active'] = False
         state['episode_id'] = None
         return None
 
-    if speed <= SPEEDING_THRESHOLD or state['active']:
+    if speed <= configured or state['active']:
         return None
 
     timestamp = _event_timestamp(current)
     episode_id = _episode_id(device_id, 'speeding', timestamp)
     state['active'] = True
     state['episode_id'] = episode_id
-    excess = speed - SPEEDING_THRESHOLD
+    excess = speed - configured
     return {
         'device_id': device_id,
         'type': 'speeding',
@@ -115,7 +152,9 @@ def _detect_speeding_episode(
         'timestamp': timestamp,
         'severity': 'critical' if excess > 30 else 'high',
         'speed': speed,
-        'speed_limit': SPEEDING_THRESHOLD,
+        'speed_limit': configured,
+        'speed_limit_policy_id': policy_id,
+        'speed_limit_policy_version': current.get('speed_limit_policy_version'),
         'excess': excess,
         'episode_id': episode_id,
         'episode_state': 'started',
@@ -317,7 +356,10 @@ def _merge_persisted_state(score_rows: List[Dict], event_rows: List[Dict]) -> Di
             state = vehicle_detector_state[device_id].setdefault(row['type'], {})
             state['active'] = True
             state['episode_id'] = event.get('episode_id')
-            if row['type'] != 'speeding':
+            if row['type'] == 'speeding':
+                state['policy_id'] = event.get('speed_limit_policy_id')
+                state['limit'] = event.get('speed_limit', SPEEDING_THRESHOLD)
+            else:
                 state['last_emitted_at'] = _timestamp_seconds(timestamp_iso)
 
         for device_id in vehicle_scores:
@@ -418,6 +460,8 @@ def add_position(device_id: str, data: Dict):
     with _state_lock:
         init_vehicle(device_id)
         history = vehicle_history[device_id]
+        if history and _elapsed_seconds(history[-1], data) is None:
+            return
         history.append(data)
 
         # Precisa de pelo menos 2 posições para detectar eventos
@@ -464,19 +508,17 @@ def detect_events(
 
     # 1. ACELERAÇÃO BRUSCA: compara a aceleração real, não a quantidade de
     # pacotes. Isso evita classificar incorretamente frequências diferentes.
-    if len(history) >= 3:
-        reference = list(history)[-3]
-        speed_3s_ago = reference['speed']
-        speed_now = current['speed']
-        speed_delta = speed_now - speed_3s_ago
-        elapsed = _elapsed_seconds(reference, current)
-        acceleration = speed_delta / 3.6 / elapsed if elapsed else None
+    speed_sample = _longitudinal_sample(current, history)
+    if speed_sample:
+        reference_speed, speed_now, elapsed = speed_sample
+        speed_delta = speed_now - reference_speed
+        acceleration = speed_delta / 3.6 / elapsed
         episode_id = _detector_episode_gate(
             device_id,
             'harsh_accel',
             current['timestamp'],
-            acceleration is not None and acceleration > HARSH_ACCEL_THRESHOLD_MS2,
-            acceleration is not None and acceleration <= HARSH_ACCEL_THRESHOLD_MS2 * DETECTOR_RELEASE_RATIO,
+            (len(history) >= 3 or speed_delta >= 10) and acceleration > HARSH_ACCEL_THRESHOLD_MS2,
+            acceleration <= HARSH_ACCEL_THRESHOLD_MS2 * DETECTOR_RELEASE_RATIO,
             detector_state,
         )
 
@@ -488,7 +530,7 @@ def detect_events(
                 'lon': current['lon'],
                 'timestamp': current['timestamp'].isoformat() if isinstance(current['timestamp'], datetime) else current['timestamp'],
                 'severity': 'high' if speed_delta > 25 else 'medium',
-                'speed_before': speed_3s_ago,
+                'speed_before': reference_speed,
                 'speed_after': speed_now,
                 'delta': speed_delta,
                 'elapsed_seconds': round(elapsed, 3),
@@ -499,19 +541,16 @@ def detect_events(
             })
 
     # 2. FRENAGEM BRUSCA
-    if len(history) >= 3:
-        reference = list(history)[-3]
-        speed_3s_ago = reference['speed']
-        speed_now = current['speed']
-        speed_delta = speed_3s_ago - speed_now  # invertido para desaceleração
-        elapsed = _elapsed_seconds(reference, current)
-        deceleration = speed_delta / 3.6 / elapsed if elapsed else None
+    if speed_sample:
+        reference_speed, speed_now, elapsed = speed_sample
+        speed_delta = reference_speed - speed_now
+        deceleration = speed_delta / 3.6 / elapsed
         episode_id = _detector_episode_gate(
             device_id,
             'harsh_brake',
             current['timestamp'],
-            deceleration is not None and deceleration > HARSH_BRAKE_THRESHOLD_MS2,
-            deceleration is not None and deceleration <= HARSH_BRAKE_THRESHOLD_MS2 * DETECTOR_RELEASE_RATIO,
+            (len(history) >= 3 or speed_delta >= 10) and deceleration > HARSH_BRAKE_THRESHOLD_MS2,
+            deceleration <= HARSH_BRAKE_THRESHOLD_MS2 * DETECTOR_RELEASE_RATIO,
             detector_state,
         )
 
@@ -523,7 +562,7 @@ def detect_events(
                 'lon': current['lon'],
                 'timestamp': current['timestamp'].isoformat() if isinstance(current['timestamp'], datetime) else current['timestamp'],
                 'severity': 'high' if speed_delta > 30 else 'medium',
-                'speed_before': speed_3s_ago,
+                'speed_before': reference_speed,
                 'speed_after': speed_now,
                 'delta': speed_delta,
                 'elapsed_seconds': round(elapsed, 3),
@@ -533,27 +572,28 @@ def detect_events(
                 'icon': '🛑'
             })
 
-    # 3. EXCESSO DE VELOCIDADE: um evento por episódio. O detector só rearma
-    # abaixo de 75 km/h, evitando oscilações na fronteira de 80 km/h.
+    # 3. EXCESSO DE VELOCIDADE: um evento por episódio com histerese de 5 km/h.
     speeding_event = _detect_speeding_episode(device_id, current, detector_state)
     if speeding_event:
         events.append(speeding_event)
 
     # 4. CURVA BRUSCA: a mudança angular também depende do tempo real.
-    if len(history) >= 5:
-        reference = list(history)[-5]
-        heading_5s_ago = reference['heading']
-        heading_now = current['heading']
+    if len(history) >= 4:
+        reference = history[-5] if len(history) >= 5 else history[-4]
+        heading_before = reference.get('heading')
+        heading_now = current.get('heading')
         elapsed = _elapsed_seconds(reference, current)
-        heading_change = _heading_delta(heading_5s_ago, heading_now)
-        turn_rate = heading_change / elapsed if elapsed else None
-        speed = current['speed']
+        speed = valid_speed(current.get('speed'))
+        if heading_before is None or heading_now is None or speed is None or not elapsed:
+            return events
+        heading_change = _heading_delta(heading_before, heading_now)
+        turn_rate = heading_change / elapsed
         episode_id = _detector_episode_gate(
             device_id,
             'sharp_turn',
             current['timestamp'],
-            turn_rate is not None and turn_rate > SHARP_TURN_THRESHOLD_DEG_PER_SEC and speed > 30,
-            turn_rate is not None and turn_rate <= SHARP_TURN_THRESHOLD_DEG_PER_SEC * DETECTOR_RELEASE_RATIO,
+            turn_rate > SHARP_TURN_THRESHOLD_DEG_PER_SEC and speed > 30,
+            turn_rate <= SHARP_TURN_THRESHOLD_DEG_PER_SEC * DETECTOR_RELEASE_RATIO,
             detector_state,
         )
 
@@ -565,7 +605,7 @@ def detect_events(
                 'lon': current['lon'],
                 'timestamp': current['timestamp'].isoformat() if isinstance(current['timestamp'], datetime) else current['timestamp'],
                 'severity': 'high' if heading_change > 90 else 'medium',
-                'heading_before': heading_5s_ago,
+                'heading_before': heading_before,
                 'heading_after': heading_now,
                 'heading_change': round(heading_change, 1),
                 'elapsed_seconds': round(elapsed, 3),

@@ -129,3 +129,19 @@ def test_dirijabem_velocity_delta_respects_elapsed_time_and_skips_noise(
         assert result['type'] == expected
         assert result['episode_id'] == f'dirijabem:10:{expected}'
         assert result['source_record_id'] == 10
+
+
+@pytest.mark.parametrize(('last_speed', 'expected'), [(85, False), (70, True), (None, True)])
+def test_dirijabem_speed_uses_trip_history_to_rearm_outside_hysteresis(last_speed, expected):
+    now = datetime(2026, 12, 11, 17)
+    cursor = FakeCursor()
+    cursor.one = {'speed_kmh': last_speed} if last_speed is not None else None
+    row = {
+        'recent_sample': True, 'speed_kmh': 85, 'previous_speed_kmh': 79,
+        'observed_at': now, 'previous_at': now - timedelta(seconds=2),
+        'position_id': 9, 'trip_id': 5, 'longitude': -46.63, 'latitude': -23.55,
+        'user_id': 7, 'plate': 'SIMD7',
+    }
+    rule = {'speed_limit': 80, 'speed_limit_policy_id': 1, 'speed_limit_policy_version': 1}
+    assert bool(ingestor._speeding_event(cursor, row, rule)) is expected
+    assert ingestor._speeding_event(cursor, row, None) is None

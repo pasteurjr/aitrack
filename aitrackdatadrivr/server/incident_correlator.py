@@ -47,7 +47,7 @@ def _event_timestamp(value):
     raise ValueError('timestamp do episódio é obrigatório')
 
 
-def _find_vehicles(cursor, event: Dict, source: str) -> list[Dict]:
+def find_behavior_vehicles(cursor, event: Dict, source: str, *, active_at=None) -> list[Dict]:
     if source == 'tracker':
         identity = str(event.get('device_id') or '').strip()
         if not identity:
@@ -72,6 +72,13 @@ def _find_vehicles(cursor, event: Dict, source: str) -> list[Dict]:
         )
         plate_filter = 'AND v.placa = %s' if plate else ''
         params = (str(codusu), plate) if plate else (str(codusu),)
+        active_filter = ''
+        if active_at is not None:
+            active_filter = (
+                'AND vmv.fonte_codigo = \'dirijabem\' AND vmv.valido_desde <= %s '
+                'AND (vmv.valido_ate IS NULL OR vmv.valido_ate >= %s)'
+            )
+            params += (active_at, active_at)
         cursor.execute(f"""
             SELECT DISTINCT v.id, NULL AS device_id, mi.driver_id,
                    CAST(mi.valor_externo AS UNSIGNED) AS codusu
@@ -84,7 +91,7 @@ def _find_vehicles(cursor, event: Dict, source: str) -> list[Dict]:
                AND mi.valor_externo = %s
                AND mi.ativo = TRUE AND v.ativo = TRUE
                AND v.merged_into_id IS NULL
-               {plate_filter}
+               {plate_filter} {active_filter}
              LIMIT 2
         """, params)
 
@@ -131,7 +138,7 @@ def correlate_episode(
     if severity not in VALID_SEVERITIES:
         raise ValueError('severity do episódio inválida')
 
-    vehicles = _find_vehicles(cursor, event, source)
+    vehicles = find_behavior_vehicles(cursor, event, source)
     if not vehicles:
         return {'status': 'ignored', 'reason': 'vehicle_identity_not_found'}
     if len(vehicles) != 1:
@@ -149,6 +156,12 @@ def correlate_episode(
         episode_id.encode('utf-8')
     ).hexdigest()
     title = EVENT_TITLES.get(event_type, f'Evento comportamental: {event_type}')[:200]
+    summary = f'Episódio {event_type} recebido de {source}.'
+    if event_type == 'speeding' and event.get('speed_limit_policy_id'):
+        summary = (
+            f"Velocidade de {event['speed']:g} km/h acima "
+            f"do limite operacional de {event['speed_limit']:g} km/h."
+        )
     risk_score = None if score_after is None else max(0.0, min(100.0, 100.0 - float(score_after)))
     context_snapshot = json.dumps(event, default=str, ensure_ascii=False)
 
@@ -163,7 +176,7 @@ def correlate_episode(
         ON DUPLICATE KEY UPDATE correlation_key = VALUES(correlation_key)
     """, (
         correlation_key, vehicle['id'], stored_episode_id, event_type, title,
-        f'Episódio {event_type} recebido de {source}.', severity, risk_score, source,
+        summary, severity, risk_score, source,
         event.get('lat'), event.get('lon'), observed_at, context_snapshot, observed_at,
         deadline_for(severity), tenant_id,
     ))

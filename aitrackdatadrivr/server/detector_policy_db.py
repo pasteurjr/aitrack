@@ -4,7 +4,10 @@ import json
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .behavior_speed_policy import DETECTOR_TYPE, POLICY_KEY, validate_limit
 from .monitor_db import get_connection
+from .tenant_access import canonical_vehicle_visible
+from .tenant_scope import current_tenant_id, trusted_actor
 
 
 VALID_SCOPES = {'global', 'source', 'monitor', 'vehicle'}
@@ -35,10 +38,22 @@ def _validate(payload: Dict) -> Dict:
         raise ValueError('escopo global deve usar scope_ref=*')
     if scope_type != 'global' and scope_ref == '*':
         raise ValueError('escopo específico exige scope_ref')
-    if not actor or not reason:
+    if not reason or (not actor and not (policy_key == POLICY_KEY and current_tenant_id(required=False))):
         raise ValueError('created_by e change_reason são obrigatórios')
     if not isinstance(parameters, dict) or not parameters:
         raise ValueError('parameters deve ser um objeto JSON não vazio')
+    if policy_key == POLICY_KEY or detector_type == DETECTOR_TYPE:
+        if policy_key != POLICY_KEY or detector_type != DETECTOR_TYPE or scope_type != 'vehicle':
+            raise ValueError('Limite de velocidade usa vehicle-speed-limit, detector speeding e escopo vehicle')
+        validate_limit(parameters.get('limit_kmh'))
+        tenant = current_tenant_id(required=False)
+        if tenant:
+            if not scope_ref.isascii() or not scope_ref.isdecimal() or not canonical_vehicle_visible(int(scope_ref)):
+                raise ValueError('Veículo operacional não encontrado para o limite de velocidade')
+            scope_ref = f'{tenant}:{int(scope_ref)}'
+            actor = trusted_actor()['id']
+        elif any(not part.isascii() or not part.isdecimal() or int(part) < 1 for part in scope_ref.split(':')) or scope_ref.count(':') != 1:
+            raise ValueError('Para operação interna use scope_ref no formato empresa:veículo')
     return {
         'policy_key': policy_key,
         'detector_type': detector_type,
@@ -55,14 +70,20 @@ def list_policies(status: Optional[str] = None) -> List[Dict]:
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        where = ' WHERE status = %s' if status else ''
+        tenant = current_tenant_id(required=False)
+        filters = ['status = %s'] if status else []
+        params = [status] if status else []
+        if tenant:
+            filters.append('(policy_key<>%s OR scope_ref LIKE %s)')
+            params.extend((POLICY_KEY, f'{tenant}:%'))
+        where = f" WHERE {' AND '.join(filters)}" if filters else ''
         cursor.execute(
             "SELECT id, policy_key, version_number, detector_type, capability_code, "
             "scope_type, scope_ref, parameters_json, status, created_by, "
             "change_reason, created_at, activated_at, superseded_at "
             f"FROM monitoramento.detector_policies{where} "
             "ORDER BY policy_key, scope_type, scope_ref, version_number DESC",
-            (status,) if status else (),
+            tuple(params),
         )
         return [_serialize(row) for row in cursor.fetchall()]
     finally:
@@ -122,7 +143,7 @@ def create_policy(payload: Dict) -> Dict:
 
 def activate_policy(policy_id: int, actor: str, reason: str, correlation_id=None) -> Dict:
     actor, reason = str(actor or '').strip(), str(reason or '').strip()
-    if not actor or not reason:
+    if not reason:
         raise ValueError('actor e reason são obrigatórios')
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -133,8 +154,16 @@ def activate_policy(policy_id: int, actor: str, reason: str, correlation_id=None
             (policy_id,),
         )
         target = cursor.fetchone()
-        if not target:
+        tenant = current_tenant_id(required=False)
+        if not target or (
+            tenant and target['policy_key'] == POLICY_KEY
+            and not target['scope_ref'].startswith(f'{tenant}:')
+        ):
             raise LookupError('Política não encontrada')
+        if tenant and target['policy_key'] == POLICY_KEY:
+            actor = trusted_actor()['id']
+        if not actor:
+            raise ValueError('actor e reason são obrigatórios')
         if target['status'] not in ('draft', 'active'):
             raise ValueError('Somente política draft ou active pode ser ativada')
         active_key = f"{target['policy_key']}:{target['scope_type']}:{target['scope_ref']}"

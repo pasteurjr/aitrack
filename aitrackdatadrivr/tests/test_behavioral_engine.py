@@ -513,3 +513,28 @@ def test_runtime_events_expose_tracker_source_without_frontend_inference(monkeyp
     engine.add_position('SIM-1', position(start + timedelta(seconds=5), speed=90))
 
     assert engine.get_recent_events(limit=1)[0]['source'] == 'tracker'
+
+
+def test_two_tracker_samples_prove_longitudinal_change_without_filling_missing_speed():
+    start = datetime(2026, 12, 11, 14, tzinfo=timezone.utc)
+    for initial, final, expected in ((65, 28, 'harsh_brake'), (18, 49, 'harsh_accel'), (None, 31, None)):
+        a, b = position(start, speed=initial), position(start + timedelta(seconds=2), speed=final)
+        assert [e['type'] for e in engine.detect_events('SIM-D2', b, history(a, b), {})] == (
+            [expected] if expected else []
+        )
+
+
+def test_tracker_speed_limit_overrides_default_and_enters_new_policy_on_update():
+    now = datetime(2026, 12, 11, 14, tzinfo=timezone.utc)
+    state = {}
+    def sample(delta, speed, limit, policy):
+        current = position(now + timedelta(seconds=delta), speed=speed)
+        return engine._detect_speeding_episode('SIM-D2', {
+            **current, 'speed_limit': limit, 'speed_limit_policy_id': policy,
+        }, state)
+    assert sample(0, 95, None, None) is None
+    assert sample(1, 86, 100, 12) is None
+    event = sample(2, 48, 30, 13)
+    assert event['speed_limit'] == 30
+    assert event['speed_limit_policy_id'] == 13
+    assert sample(3, 48, 30, 13) is None

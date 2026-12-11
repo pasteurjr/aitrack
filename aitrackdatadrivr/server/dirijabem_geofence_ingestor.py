@@ -6,11 +6,16 @@ import os
 import time
 from datetime import datetime
 
-from .behavioral_engine import HARSH_ACCEL_THRESHOLD_MS2, HARSH_BRAKE_THRESHOLD_MS2
+from .behavioral_engine import (
+    HARSH_ACCEL_THRESHOLD_MS2, HARSH_BRAKE_THRESHOLD_MS2,
+    SHARP_TURN_THRESHOLD_DEG_PER_SEC, speed_release_limit, valid_speed,
+)
+from .behavior_speed_policy import load_vehicle_speed_limit
 from .geofence_engine import evaluate_dirijabem_position
 from .incident_correlator import correlate_episode
 from .monitor_db import get_connection
 from .offline_detector import record_source_success
+from .runtime_environment import build_runtime_environment
 
 
 LOGGER = logging.getLogger(__name__)
@@ -73,23 +78,85 @@ def _behavior_event(row):
         event_type = 'harsh_brake'
     else:
         return None
+    return _event(row, event_type, 'high' if abs(delta) >= 30 else 'medium', {
+        'speed_before': previous_speed, 'speed_after': speed,
+        'elapsed_seconds': elapsed, 'acceleration_ms2': round(acceleration, 3),
+    })
+
+
+def _event(row, event_type, severity, measurements):
     return {
-        'source': SOURCE,
-        'source_record_id': row['position_id'],
+        'source': SOURCE, 'source_record_id': row['position_id'],
         'episode_id': f"dirijabem:{row['position_id']}:{event_type}",
-        'trip_id': row['trip_id'],
-        'codusu': row['user_id'],
-        'placa': row['plate'],
-        'type': event_type,
-        'severity': 'high' if abs(delta) >= 30 else 'medium',
-        'timestamp': row['observed_at'],
-        'lat': row['latitude'],
-        'lon': row['longitude'],
-        'speed_before': previous_speed,
-        'speed_after': speed,
-        'elapsed_seconds': elapsed,
-        'acceleration_ms2': round(acceleration, 3),
+        'trip_id': row['trip_id'], 'codusu': row['user_id'], 'placa': row['plate'],
+        'type': event_type, 'severity': severity, 'timestamp': row['observed_at'],
+        'lat': row['latitude'], 'lon': row['longitude'], **measurements,
     }
+
+
+def _speeding_event(cursor, row, rule):
+    if rule is None or not row['recent_sample']:
+        return None
+    speed = valid_speed(row['speed_kmh'])
+    limit = rule['speed_limit']
+    if speed is None or speed <= limit:
+        return None
+    previous = valid_speed(row.get('previous_speed_kmh'))
+    previous_at = row.get('previous_at')
+    if previous_at is not None:
+        elapsed = (row['observed_at'] - previous_at).total_seconds()
+        if elapsed <= 0 or (previous is not None and previous > limit):
+            return None
+        release = speed_release_limit(limit)
+        if previous is not None and release <= previous <= limit:
+            # Determina o lado anterior da banda diretamente pela viagem
+            # persistida, inclusive quando o worker reinicia durante a faixa.
+            cursor.execute("""
+                SELECT VELATU AS speed_kmh FROM dirijabem.localizacaodados
+                 WHERE CODVIA=%s AND LOCDADCOD<%s AND DATAHORA<%s
+                   AND DATAHORA >= %s - INTERVAL 5 MINUTE
+                   AND (VELATU<%s OR VELATU>%s)
+                 ORDER BY LOCDADCOD DESC LIMIT 1
+            """, (row['trip_id'], row['position_id'], row['observed_at'],
+                  row['observed_at'], release, limit))
+            last_outside_band = cursor.fetchone()
+            if last_outside_band and last_outside_band['speed_kmh'] > limit:
+                return None
+    excess = speed - limit
+    return _event(row, 'speeding', 'critical' if excess > 30 else 'high', {
+        **rule, 'speed': speed, 'excess': excess,
+    })
+
+
+def _turn_rate(variation, start, end):
+    if variation is None or start is None or end is None:
+        return None
+    angle = abs(float(variation))
+    elapsed = (end - start).total_seconds()
+    if not 0 <= angle <= 180 or not 1 <= elapsed <= 10:
+        return None
+    return angle / elapsed
+
+
+def _simulated_turn_event(row):
+    # VARDIRATU é variação em graus no simulador. As unidades do aparelho
+    # Dirija Bem em campo ainda precisam de comprovação por protocolo.
+    if not row['recent_sample']:
+        return None
+    speed = valid_speed(row['speed_kmh'])
+    rate = _turn_rate(row['direction_variation'], row['previous_at'], row['observed_at'])
+    if speed is None or speed <= 30 or rate is None or rate <= SHARP_TURN_THRESHOLD_DEG_PER_SEC:
+        return None
+    previous_speed = valid_speed(row['previous_speed_kmh'])
+    previous_rate = _turn_rate(row['previous_direction_variation'], row['previous_previous_at'], row['previous_at'])
+    if (previous_speed is not None and previous_speed > 30 and previous_rate is not None
+            and previous_rate > SHARP_TURN_THRESHOLD_DEG_PER_SEC):
+        return None
+    angle = abs(float(row['direction_variation']))
+    return _event(row, 'sharp_turn', 'high' if angle > 90 else 'medium', {
+        'speed': speed, 'heading_change': angle, 'turn_rate_deg_per_sec': round(rate, 2),
+        'direction_measurement': 'dirijabem_simulator_variation_deg',
+    })
 
 
 def poll_once() -> int:
@@ -105,7 +172,8 @@ def poll_once() -> int:
                    ST_X(l.coords) AS longitude, ST_Y(l.coords) AS latitude,
                    v.CODUSU AS user_id, v.PLACA AS plate, l.CODVIA AS trip_id,
                    l.VELATU AS speed_kmh, p.VELATU AS previous_speed_kmh,
-                   p.DATAHORA AS previous_at,
+                   p.DATAHORA AS previous_at, pp.DATAHORA AS previous_previous_at,
+                   l.VARDIRATU AS direction_variation, p.VARDIRATU AS previous_direction_variation,
                    l.DATAHORA BETWEEN NOW() - INTERVAL 5 MINUTE
                                   AND NOW() + INTERVAL 30 SECOND AS recent_sample
               FROM dirijabem.localizacaodados l
@@ -114,6 +182,12 @@ def poll_once() -> int:
                 ON p.LOCDADCOD = (
                     SELECT prior.LOCDADCOD FROM dirijabem.localizacaodados prior
                      WHERE prior.CODVIA = l.CODVIA AND prior.LOCDADCOD < l.LOCDADCOD
+                     ORDER BY prior.LOCDADCOD DESC LIMIT 1
+                )
+         LEFT JOIN dirijabem.localizacaodados pp
+                ON pp.LOCDADCOD = (
+                    SELECT prior.LOCDADCOD FROM dirijabem.localizacaodados prior
+                     WHERE prior.CODVIA = l.CODVIA AND prior.LOCDADCOD < p.LOCDADCOD
                      ORDER BY prior.LOCDADCOD DESC LIMIT 1
                 )
          LEFT JOIN monitoramento.source_position_receipts r
@@ -129,18 +203,26 @@ def poll_once() -> int:
         conn.commit()
         last_processed = offset
         last_success = None
+        simulated_direction = build_runtime_environment()['mode'] == 'simulation'
         for row in rows:
             received_at = datetime.now()
             try:
-                event = _behavior_event(row)
-                if event is not None:
-                    result = correlate_episode(cursor, event)
-                    # A cerca usa outra conexão. Confirma a evidência antes
-                    # de ela gravar o recibo compartilhado da posição.
-                    conn.commit()
-                    if result['status'] == 'ignored':
-                        LOGGER.info('Posição Dirija Bem %s sem incidente: %s',
-                                    row['position_id'], result['reason'])
+                events = [_behavior_event(row)]
+                if row['recent_sample']:
+                    rule = load_vehicle_speed_limit(cursor, SOURCE, {
+                        'codusu': row['user_id'], 'placa': row['plate'], 'timestamp': row['observed_at'],
+                    })
+                    events.append(_speeding_event(cursor, row, rule))
+                    if simulated_direction:
+                        events.append(_simulated_turn_event(row))
+                for event in events:
+                    if event is not None:
+                        result = correlate_episode(cursor, event)
+                        if result['status'] == 'ignored':
+                            LOGGER.info('Posição Dirija Bem %s sem incidente: %s',
+                                        row['position_id'], result['reason'])
+                # A cerca usa outra conexão e grava o recibo da posição.
+                conn.commit()
                 evaluate_dirijabem_position(
                     user_id=row['user_id'],
                     longitude=row['longitude'],
