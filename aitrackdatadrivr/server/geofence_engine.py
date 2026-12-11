@@ -26,6 +26,8 @@ from .tenant_access import driver_scope, source_tenant
 
 LOGGER = logging.getLogger(__name__)
 EARTH_RADIUS_M = 6_371_008.8
+MOVEMENT_TOLERANCE_M = 20.0
+MAX_MOVEMENT_INTERVAL_SECONDS = 30
 CONFIRMATION_SAMPLES = max(1, int(os.getenv('GEOFENCE_CONFIRMATION_SAMPLES', '2')))
 CACHE_TTL_SECONDS = max(1, int(os.getenv('GEOFENCE_CACHE_TTL_SECONDS', '60')))
 SYSTEM_TIMEZONE = os.getenv('AITRACK_TIMEZONE', 'America/Sao_Paulo')
@@ -122,6 +124,30 @@ def classify_with_hysteresis(signed_distance: float, hysteresis: float) -> Optio
 def effective_hysteresis_m(hysteresis: float, accuracy_m: Optional[float]) -> float:
     """Exige que o ponto ultrapasse também seu raio declarado de incerteza."""
     return max(0.0, float(hysteresis)) + max(0.0, float(accuracy_m or 0))
+
+
+def inconsistent_movement(
+    first: Point, second: Point, first_speed: float, second_speed: float,
+    elapsed_seconds: float, first_accuracy: Optional[float], second_accuracy: Optional[float],
+) -> bool:
+    """Sinaliza deslocamento acima do compatível com as duas velocidades recebidas."""
+    if not 0 < elapsed_seconds <= MAX_MOVEMENT_INTERVAL_SECONDS:
+        return False
+    speed_mps = max(first_speed, second_speed) / 3.6
+    tolerance = MOVEMENT_TOLERANCE_M + max(0, first_accuracy or 0) + max(0, second_accuracy or 0)
+    return _haversine_m(first, second) > speed_mps * elapsed_seconds + tolerance
+
+
+def _write_crossing_review(cursor, state_id, geometry_version_id, source, reason,
+                           observed_at, received_at, latitude, longitude, distance):
+    cursor.execute("""
+        INSERT INTO monitoramento.geofence_crossing_reviews
+            (state_id,geometry_version_id,source_code,reason,observed_at,received_at,
+             latitude,longitude,signed_distance_m)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON DUPLICATE KEY UPDATE id=id
+    """, (state_id, geometry_version_id, source, reason, observed_at, received_at,
+          latitude, longitude, distance))
 
 
 def _schedule_time(value) -> datetime_time:
@@ -413,6 +439,7 @@ def _store_observation(
     accuracy_m: Optional[float],
     observed_at: datetime,
     received_at: datetime,
+    speed_kmh: Optional[float],
 ) -> Optional[Dict]:
     clause, params = _state_clause(assignment)
     vehicle_id = assignment['subject_id'] if assignment['subject_type'] == 'vehicle' else None
@@ -434,15 +461,15 @@ def _store_observation(
     current = cursor.fetchone()
     if current['last_observed_at'] and received_at <= current['last_observed_at']:
         return None
+    previous_observation = current['last_telemetry_at']
+    same_source = current['last_source'] == source
+    if same_source and previous_observation and observed_at <= previous_observation:
+        return None
     distance = signed_distance_m(assignment['geometry'], longitude, latitude)
     effective_hysteresis = effective_hysteresis_m(
         assignment['hysteresis_meters'], accuracy_m,
     )
     candidate = classify_with_hysteresis(distance, effective_hysteresis)
-    evolution = evolve_state(
-        current['stable_state'], current['pending_state'], int(current['pending_samples']),
-        candidate,
-    )
     active_now = schedule_is_active(
         received_at, assignment['timezone_name'], assignment['schedules'],
     )
@@ -450,6 +477,40 @@ def _store_observation(
         received_at, assignment['timezone_name'], assignment['schedules'],
     )
     violation_state = 'inside' if assignment['regra'] == 'forbidden' else 'outside'
+    stable_state = current['stable_state']
+    same_geometry = current['last_geometry_version_id'] == assignment['geometry_version_id']
+    comparable = same_source and same_geometry and previous_observation is not None
+    elapsed = (observed_at - previous_observation).total_seconds() if comparable else 0
+    suspect = (
+        comparable and current['last_speed_kmh'] is not None and speed_kmh is not None
+        and inconsistent_movement(
+            (float(current['last_longitude']), float(current['last_latitude'])),
+            (longitude, latitude), float(current['last_speed_kmh']), speed_kmh,
+            elapsed,
+            float(current['last_accuracy_m'] or 0), accuracy_m,
+        )
+    )
+    notify_violation = assignment['notify_on_entry'] if violation_state == 'inside' else assignment['notify_on_exit']
+    if suspect and candidate == violation_state and stable_state != violation_state:
+        if active_now and notify_violation:
+            _write_crossing_review(
+                cursor, current['id'], assignment['geometry_version_id'], source, 'inconsistent_movement',
+                observed_at, received_at, latitude, longitude, distance,
+            )
+        candidate = None
+    elif (0 < elapsed <= MAX_MOVEMENT_INTERVAL_SECONDS and not suspect and active_now and notify_violation
+          and current['pending_state'] == violation_state
+          and candidate == stable_state
+          and (window_start is None or window_start <= current['last_observed_at'])
+          and schedule_is_active(current['last_observed_at'], assignment['timezone_name'], assignment['schedules'])):
+        _write_crossing_review(
+            cursor, current['id'], assignment['geometry_version_id'], source, 'unconfirmed_crossing',
+            previous_observation, received_at, current['last_latitude'], current['last_longitude'],
+            current['last_signed_distance_m'],
+        )
+    pending_state = current['pending_state'] if same_source and same_geometry else None
+    pending_samples = int(current['pending_samples']) if pending_state else 0
+    evolution = evolve_state(stable_state, pending_state, pending_samples, candidate)
     was_violation = current['stable_state'] == violation_state
     is_violation = evolution.stable_state == violation_state
     if active_now and is_violation:
@@ -522,13 +583,14 @@ def _store_observation(
                last_observed_at = %s, last_transition_at = %s,
                violation_started_at = %s, dwell_notified_at = %s,
                violation_episode_id = %s,
+               last_telemetry_at = %s, last_speed_kmh = %s, last_geometry_version_id = %s,
                version = version + 1
          WHERE id = %s
     """, (
         evolution.stable_state, evolution.pending_state, evolution.pending_samples,
         distance, latitude, longitude, accuracy_m, source, received_at,
         transition_at, violation_started_at, dwell_notified_at,
-        violation_episode_id, current['id'],
+        violation_episode_id, observed_at, speed_kmh, assignment['geometry_version_id'], current['id'],
     ))
     if event_type is None:
         return None
@@ -669,10 +731,18 @@ def evaluate_position(
     accuracy_m: Optional[float] = None,
     received_at=None,
     external_position_id=None,
+    *,
+    speed_kmh=None,
+    gps_valid=None,
 ) -> List[Dict]:
-    """Resolve identidades canônicas e persiste transições confirmadas."""
+    """Resolve identidades canônicas e persiste transições e evidências para triagem."""
     if source not in {'tracker', 'dirijabem'}:
         raise ValueError('Fonte deve ser tracker ou dirijabem')
+    if gps_valid is False:
+        return []
+    speed_kmh = float(speed_kmh) if speed_kmh is not None else None
+    if speed_kmh is not None and not 0 <= speed_kmh <= 250:
+        speed_kmh = None
     timestamp = _as_datetime(observed_at)
     reception_timestamp = _as_datetime(received_at)
     assignments = _cached_assignments(source, identifiers)
@@ -709,7 +779,7 @@ def evaluate_position(
             event = _store_observation(
                 cursor, assignment, source, float(longitude), float(latitude),
                 float(accuracy_m) if accuracy_m is not None else None, timestamp,
-                reception_timestamp,
+                reception_timestamp, speed_kmh,
             )
             if event:
                 events.append(event)
@@ -725,19 +795,21 @@ def evaluate_position(
 
 def evaluate_tracker_position(
     device_id, vehicle_id, longitude, latitude, observed_at=None, accuracy_m=None,
-    received_at=None, external_position_id=None,
+    received_at=None, external_position_id=None, *, speed_kmh=None, gps_valid=None,
 ) -> List[Dict]:
     return evaluate_position(
         'tracker', {'device_id': device_id, 'vehicle_id': vehicle_id},
         longitude, latitude, observed_at, accuracy_m, received_at, external_position_id,
+        speed_kmh=speed_kmh, gps_valid=gps_valid,
     )
 
 
 def evaluate_dirijabem_position(
     user_id, longitude, latitude, observed_at=None, plate=None, accuracy_m=None,
-    received_at=None, external_position_id=None,
+    received_at=None, external_position_id=None, *, speed_kmh=None,
 ) -> List[Dict]:
     return evaluate_position(
         'dirijabem', {'user_id': user_id, 'plate': plate},
         longitude, latitude, observed_at, accuracy_m, received_at, external_position_id,
+        speed_kmh=speed_kmh,
     )

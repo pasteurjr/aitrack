@@ -32,7 +32,7 @@ def isolated_db(tmp_path_factory):
             CREATE TABLE tracker.veiculos (VEICOD INT NOT NULL PRIMARY KEY);
             INSERT INTO tracker.veiculos VALUES (1), (2);
         """)
-        for number in (3, 6, *range(10, 66)):
+        for number in (3, 6, *range(10, 66), 69):
             migration, = (PROJECT / 'migrations').glob(f'{number:03}_*.sql')
             prefix = b'USE tracker;\n' if number == 3 else b''
             db.sql(prefix + migration.read_bytes())

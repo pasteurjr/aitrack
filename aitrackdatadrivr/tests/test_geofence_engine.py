@@ -8,6 +8,8 @@ from server.geofence_engine import (
     signed_distance_m,
     schedule_is_active,
     active_window_start,
+    inconsistent_movement,
+    evaluate_tracker_position,
 )
 
 
@@ -142,3 +144,25 @@ def test_separate_daily_windows_have_distinct_episode_starts():
     assert active_window_start(
         datetime(2026, 11, 10, 8, 5), 'America/Sao_Paulo', schedules,
     ) == datetime(2026, 11, 10, 8, 0)
+
+
+@pytest.mark.parametrize(('speed', 'elapsed', 'accuracy', 'expected'), [
+    (25, 10, None, True),
+    (33, 10, None, False),
+    (25, 10, 20, False),
+    (25, 31, None, False),
+    (25, 0, None, False),
+])
+def test_crossing_segment_checks_displacement_against_speed(speed, elapsed, accuracy, expected):
+    assert inconsistent_movement(
+        (-46.63085, -23.55050), (-46.62985, -23.55050),
+        speed, speed, elapsed, accuracy, accuracy,
+    ) is expected
+
+
+def test_explicit_invalid_gps_cannot_contribute_to_geofence_state(monkeypatch):
+    def unexpected_connection():
+        pytest.fail('Fixação inválida não deve iniciar avaliação de cerca')
+
+    monkeypatch.setattr('server.geofence_engine.get_connection', unexpected_connection)
+    assert evaluate_tracker_position('SIM-GPS', 1, -46.63, -23.55, gps_valid=False) == []

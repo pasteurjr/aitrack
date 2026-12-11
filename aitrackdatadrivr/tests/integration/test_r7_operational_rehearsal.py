@@ -1,6 +1,7 @@
 """Mede incidentes a partir dos simuladores e exercita a fila com sessões reais."""
 
 from collections import Counter
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -120,7 +121,7 @@ def r7(tmp_path_factory):
             patch.setenv(f'AITRACK_{setting}_MODE', 'simulation')
         patch.setenv('AITRACK_COOKIE_SECURE', 'false')
         db.sql(BASE_SCHEMA.encode())
-        for number in (3, 6, *range(10, 69)):
+        for number in (3, 6, *range(10, 70)):
             migration, = (PROJECT / 'migrations').glob(f'{number:03}_*.sql')
             db.sql((b'USE tracker;\n' if number == 3 else b'') + migration.read_bytes())
         db.sql(SEED.encode())
@@ -301,7 +302,18 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
             assert cursor.fetchone()[0] == counts['dirijabem']
             cursor.execute('SELECT COUNT(*) FROM monitoramento.action_queue')
             assert cursor.fetchone()[0] == 0
+            cursor.execute("""
+                SELECT s.vehicle_id,r.reason FROM monitoramento.geofence_crossing_reviews r
+                  JOIN monitoramento.geofence_target_states s ON s.id=r.state_id
+                 WHERE s.vehicle_id >= 100 ORDER BY r.id
+            """)
+            reviews = {}
+            for vehicle_id, reason in cursor.fetchall():
+                reviews.setdefault(vehicle_id, []).append(reason)
 
+        live = supervisor.get('/api/geofences/live-state')['geofences']
+        rendered_reviews = {t['subject_id']: t['crossing_review']['reason']
+                            for fence in live for t in fence['targets'] if t.get('crossing_review')}
         by_vehicle = {}
         for incident in queue['incidents']:
             by_vehicle.setdefault(incident['vehicle_id'], []).append(incident)
@@ -313,6 +325,15 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
             detected = bool(detections)
             if scenario.control:
                 assert detected == scenario.expected, (source, scenario.name)
+            expected_review = {
+                'fence-single-gps-jump': 'inconsistent_movement',
+                'fence-double-gps-jump': 'inconsistent_movement',
+                'fence-brief-exit': 'unconfirmed_crossing',
+            }.get(scenario.name)
+            if expected_review:
+                assert not detected, (source, scenario.name)
+                assert reviews[vehicle_id] == [expected_review], (source, scenario.name, reviews)
+                assert rendered_reviews[vehicle_id] == expected_review, (source, scenario.name)
             outcome = ('tp' if detected else 'fn') if scenario.expected else ('fp' if detected else 'tn')
             rows.append({
                 'case_id': f'{source}:{scenario.name}', 'source': source,
@@ -324,6 +345,7 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
                 'delay_minutes': scenario.delay_minutes,
                 'incident_ids': [i['id'] for i in detections],
                 'all_observed_incident_types': dict(Counter(i['incident_type'] for i in observed)),
+                'crossing_review_reasons': reviews.get(vehicle_id, []),
                 'outcome': outcome,
             })
 
@@ -343,13 +365,16 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
             },
             'cases': rows,
         })
+        if os.getenv('AITRACK_R7_FRONTEND_DIST'):
+            _check_crossing_reviews_in_browser(app, password)
     finally:
         behavioral_engine.reset_all()
         geofence_engine.clear_assignment_cache()
 
 
-def _resolve_manual_miss_in_browser(app, password, incident):
-    from playwright.sync_api import expect, sync_playwright
+@contextmanager
+def _r7_browser(app, password):
+    from playwright.sync_api import sync_playwright
     from werkzeug.middleware.shared_data import SharedDataMiddleware
     from werkzeug.serving import make_server
 
@@ -374,27 +399,49 @@ def _resolve_manual_miss_in_browser(app, password, incident):
                 page.get_by_label('E-mail').fill('supervisor@homologacao.invalid')
                 page.get_by_label('Senha', exact=True).fill(password)
                 page.get_by_role('button', name='Entrar', exact=True).click()
-                page.get_by_role('button', name='Incidentes', exact=False).click()
-                page.get_by_role('button', name=incident['title'], exact=True).click()
-                expect(page.get_by_role('heading', name='Encerrar atendimento')).to_be_visible()
-                expect(page.get_by_role('button', name='Classificar como falso positivo')).to_have_count(0)
-                page.get_by_label('Motivo do encerramento').select_option('expected_event_validated')
-                page.get_by_label('Justificativa do encerramento').fill('Fato confirmado e enviado para revisão.')
-                close_task = page.get_by_role('button', name='Concluir atendimento')
-                close_task.scroll_into_view_if_needed()
-                if directory := os.getenv('AITRACK_R7_EVIDENCE'):
-                    page.screenshot(path=Path(directory) / 'encerramento-falso-negativo.png')
-                with page.expect_response(lambda res: res.url.endswith(
-                    f"/api/incidents/{incident['id']}/resolve"
-                ) and res.request.method == 'POST') as response:
-                    close_task.click()
-                assert response.value.status == 200, response.value.text()
-                expect(page.get_by_role('heading', name='Encerrar atendimento')).to_have_count(0)
-                expect(page.get_by_text('Falso negativo', exact=True)).to_be_visible()
-                return response.value.json()['incident']
+                yield page
         finally:
             server.shutdown()
             thread.join(timeout=5)
+
+
+def _check_crossing_reviews_in_browser(app, password):
+    from playwright.sync_api import expect
+
+    with _r7_browser(app, password) as page:
+        panel = page.get_by_role('region', name='Estado ao vivo das cercas')
+        short = panel.get_by_text('Cruzamento breve sem confirmação', exact=False)
+        suspect = panel.get_by_text('Deslocamento incompatível com a velocidade', exact=False)
+        expect(short).to_have_count(2)
+        expect(suspect).to_have_count(4)
+        expect(panel.get_by_text('Dentro · revisar evidência', exact=True)).to_have_count(6)
+        short.first.scroll_into_view_if_needed()
+        if directory := os.getenv('AITRACK_R7_EVIDENCE'):
+            page.screenshot(path=Path(directory) / 'evidencia-cerca-revisao.png')
+
+
+def _resolve_manual_miss_in_browser(app, password, incident):
+    from playwright.sync_api import expect
+
+    with _r7_browser(app, password) as page:
+        page.get_by_role('button', name='Incidentes', exact=False).click()
+        page.get_by_role('button', name=incident['title'], exact=True).click()
+        expect(page.get_by_role('heading', name='Encerrar atendimento')).to_be_visible()
+        expect(page.get_by_role('button', name='Classificar como falso positivo')).to_have_count(0)
+        page.get_by_label('Motivo do encerramento').select_option('expected_event_validated')
+        page.get_by_label('Justificativa do encerramento').fill('Fato confirmado e enviado para revisão.')
+        close_task = page.get_by_role('button', name='Concluir atendimento')
+        close_task.scroll_into_view_if_needed()
+        if directory := os.getenv('AITRACK_R7_EVIDENCE'):
+            page.screenshot(path=Path(directory) / 'encerramento-falso-negativo.png')
+        with page.expect_response(lambda res: res.url.endswith(
+            f"/api/incidents/{incident['id']}/resolve"
+        ) and res.request.method == 'POST') as response:
+            close_task.click()
+        assert response.value.status == 200, response.value.text()
+        expect(page.get_by_role('heading', name='Encerrar atendimento')).to_have_count(0)
+        expect(page.get_by_text('Falso negativo', exact=True)).to_be_visible()
+        return response.value.json()['incident']
 
 
 def test_concurrent_authenticated_operators_and_supervisor_review(r7):
@@ -741,6 +788,7 @@ def test_restore_three_databases_and_reopen_authenticated_application(r7, tmp_pa
         'dirijabem_trips': "SELECT * FROM dirijabem.viagem ORDER BY CODVIA",
         'operational_incidents': "SELECT * FROM monitoramento.incidents ORDER BY id",
         'incident_timeline': "SELECT * FROM monitoramento.incident_timeline ORDER BY id",
+        'geofence_reviews': "SELECT * FROM monitoramento.geofence_crossing_reviews ORDER BY id",
         'action_queue': "SELECT * FROM monitoramento.action_queue ORDER BY id",
         'ingestion_receipts': "SELECT * FROM monitoramento.source_position_receipts "
                               "ORDER BY source_code,external_position_id",
@@ -772,7 +820,7 @@ def test_restore_three_databases_and_reopen_authenticated_application(r7, tmp_pa
     _write_evidence('restauro-tres-bases', {
         'schema_version': 'r7-three-database-restore.v1',
         'generated_at': datetime.now(timezone.utc).isoformat(),
-        'database_schemas': schemas, 'migration_max': 68, 'backup_bytes': len(backup),
+        'database_schemas': schemas, 'migration_max': 69, 'backup_bytes': len(backup),
         'backup_sha256': hashlib.sha256(backup).hexdigest(),
         'compared_snapshots': list(queries), 'snapshots_match': True,
         'seconds_to_authenticated_read': round(recovered_seconds, 3),

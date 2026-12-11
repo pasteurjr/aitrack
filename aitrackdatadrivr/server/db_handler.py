@@ -164,6 +164,8 @@ def save_location(data, addr):
                 accuracy_m=data.get('accuracy'),
                 received_at=datetime.now(),
                 external_position_id=location_id,
+                speed_kmh=speed,
+                gps_valid=data.get('gps_status'),
             )
         except Exception:
             LOGGER.exception('Falha ao avaliar cercas para veículo Tracker %s', fk_veicod)

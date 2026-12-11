@@ -64,6 +64,10 @@ export interface GeofenceLiveTarget {
   last_evaluated_at: string | null;
   last_transition_at: string | null;
   last_source: 'tracker' | 'dirijabem' | null;
+  crossing_review?: {
+    reason: 'inconsistent_movement' | 'unconfirmed_crossing';
+    observed_at: string;
+  } | null;
   last_position: {
     latitude: number;
     longitude: number;

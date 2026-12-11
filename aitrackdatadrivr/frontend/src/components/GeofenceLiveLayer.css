@@ -117,6 +117,7 @@
 }
 
 .geofence-live-target.violation { border-left-color: #ef4444; background: #450a0a; }
+.geofence-live-target.review { border-left-color: #fbbf24; }
 .geofence-live-target.unknown { border-left-color: #94a3b8; }
 .geofence-live-target i { font-style: normal; }
 .geofence-live-target small { color: #94a3b8; }

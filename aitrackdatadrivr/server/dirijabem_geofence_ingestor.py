@@ -149,6 +149,7 @@ def poll_once() -> int:
                     plate=row['plate'],
                     received_at=received_at,
                     external_position_id=row['position_id'],
+                    speed_kmh=row['speed_kmh'],
                 )
                 cursor.execute("""
                     INSERT INTO monitoramento.source_position_receipts

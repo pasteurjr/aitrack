@@ -59,7 +59,7 @@ def homologation(tmp_path_factory):
             patch.setenv(f'AITRACK_{setting}_MODE', 'simulation')
         patch.setenv('AITRACK_COOKIE_SECURE', 'false')
         db.sql(BASE_SCHEMA.encode())
-        for number in (3, 6, *range(10, 69), 68):
+        for number in (3, 6, *range(10, 70), 68, 69):
             migration, = (PROJECT / 'migrations').glob(f'{number:03}_*.sql')
             db.sql((b'USE tracker;\n' if number == 3 else b'') + migration.read_bytes())
         db.sql((SEED + SCENARIO).encode())

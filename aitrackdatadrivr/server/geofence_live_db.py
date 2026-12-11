@@ -30,6 +30,8 @@ ASSIGNMENT_STATE_SELECT = """
            s.last_longitude, s.last_accuracy_m, s.last_source,
            s.last_observed_at, s.last_transition_at, s.violation_started_at,
            s.dwell_notified_at, s.violation_episode_id,
+           gr.reason AS review_reason, gr.observed_at AS review_observed_at,
+           gr.geometry_version_id AS review_geometry_version_id,
            CASE s.subject_type
              WHEN 'vehicle' THEN COALESCE(sv.placa, sv.descricao, CONCAT('Veículo #', sv.id))
              WHEN 'driver' THEN COALESCE(sd.nome, CONCAT('Motorista #', sd.id))
@@ -39,6 +41,13 @@ ASSIGNMENT_STATE_SELECT = """
  LEFT JOIN monitoramento.motoristas d ON d.id = ga.driver_id
  LEFT JOIN monitoramento.monitoring_groups mg ON mg.id = ga.group_id
  LEFT JOIN monitoramento.geofence_target_states s ON s.assignment_id = ga.id
+ LEFT JOIN monitoramento.geofence_crossing_reviews gr ON gr.id = (
+              SELECT r.id FROM monitoramento.geofence_crossing_reviews r
+               WHERE r.state_id=s.id AND r.source_code=s.last_source
+                 AND r.geometry_version_id=s.last_geometry_version_id
+                 AND (s.last_transition_at IS NULL OR r.received_at>s.last_transition_at)
+               ORDER BY r.id DESC LIMIT 1
+           )
  LEFT JOIN monitoramento.veiculos sv ON sv.id = s.vehicle_id
  LEFT JOIN monitoramento.motoristas sd ON sd.id = s.driver_id
      WHERE ga.ativo = TRUE AND ga.geofence_id IN ({placeholders}){scope}
@@ -77,6 +86,7 @@ def build_live_state(
     result = []
     by_fence: Dict[int, List[Dict]] = {}
     rule_by_fence = {fence['id']: fence['regra'] for fence in geofences}
+    geometry_by_fence = {fence['id']: fence.get('geometry_version_id') for fence in geofences}
     active_fence_ids = {
         fence['id'] for fence in geofences if fence['status'] == 'active'
     }
@@ -126,6 +136,11 @@ def build_live_state(
             'last_evaluated_at': _value(row.get('last_observed_at')),
             'last_transition_at': _value(row.get('last_transition_at')),
             'last_source': row.get('last_source'),
+            'crossing_review': {
+                'reason': row['review_reason'],
+                'observed_at': _value(row['review_observed_at']),
+            } if (row.get('review_reason')
+                  and row.get('review_geometry_version_id') == geometry_by_fence[row['geofence_id']]) else None,
             'last_position': None if row.get('last_latitude') is None else {
                 'latitude': float(row['last_latitude']),
                 'longitude': float(row['last_longitude']),

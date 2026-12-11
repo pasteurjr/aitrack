@@ -144,7 +144,7 @@ def test_tracker_and_dirijabem_feed_incidents_and_live_api(tmp_path, monkeypatch
     db = Database(tmp_path / 'mariadb')
     with db.start():
         db.sql(BASE_SCHEMA.encode())
-        for number in (3, 6, *range(10, 69)):
+        for number in (3, 6, *range(10, 70)):
             migration, = (PROJECT / 'migrations').glob(f'{number:03}_*.sql')
             db.sql((b'USE tracker;\n' if number == 3 else b'') + migration.read_bytes())
         db.sql(SEED.encode())

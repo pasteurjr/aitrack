@@ -1197,6 +1197,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-11 | Correção após 6/6 · Prontidão por recepção | Checkpoint `cbeff30` | Tracker e Dirija Bem degradam aos 60 s e bloqueiam prontidão aos 120 s. MariaDB e Chromium confirmaram atraso e recuperação. Tracker sem falsos offline veiculares. Dirija Bem reconciliou posições históricas sem reabrir prontidão. 614 backend e 101 App 2 aprovados. Relatório `docs/VALIDACAO_FRESCOR_FONTES_2026-12-11.md`. |
 
+| 2026-12-11 | Correção após 6/6 · Revisão de cruzamentos de cerca | Checkpoint `bca816a` | Nos 37 casos rotulados, os 2 falsos positivos de cerca deixaram de abrir incidentes. Quatro saídas sustentadas continuaram confirmadas. As duas saídas breves ficaram registradas para revisão, com 11 falsos negativos ainda no total de incidentes confirmados. Migration 069 validada em banco isolado. Relatório `docs/VALIDACAO_CERCAS_REVISAO_CRUZAMENTO_2026-12-11.md`. |
+
 ---
 
 ## Apêndice A — Endpoints

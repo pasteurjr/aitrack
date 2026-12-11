@@ -16,6 +16,10 @@ type LatLngTuple = [number, number];
 const STATE_LABELS: Record<GeofenceStableState, string> = {
   inside: 'Dentro', outside: 'Fora', unknown: 'Sem leitura',
 };
+const CROSSING_REVIEW_LABELS = {
+  inconsistent_movement: 'Deslocamento incompatível com a velocidade',
+  unconfirmed_crossing: 'Cruzamento breve sem confirmação',
+};
 const DAY_LABELS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
 const polygonPositions = (geometry: GeofenceGeometry): LatLngTuple[] => (
@@ -37,13 +41,16 @@ const scheduleLabel = (target: GeofenceLiveTarget) => {
 
 const targetStateClass = (target: GeofenceLiveTarget) => (
   target.is_violation ? 'violation'
-    : target.stable_state === 'unknown' ? 'unknown' : 'normal'
+    : target.crossing_review || target.pending_state ? 'review'
+      : target.stable_state === 'unknown' ? 'unknown' : 'normal'
 );
 
 const targetStateLabel = (target: GeofenceLiveTarget) => {
   const state = STATE_LABELS[target.stable_state];
   if (!target.policy_active) return `${state} · fora da agenda`;
   if (target.is_violation) return `${state} · violação`;
+  if (target.crossing_review) return `${state} · revisar evidência`;
+  if (target.pending_state) return `${state} · cruzamento em confirmação`;
   return `${state} · normal`;
 };
 
@@ -60,6 +67,9 @@ const OperationalPopup: React.FC<{ fence: LiveGeofence }> = ({ fence }) => (
           <span>Agenda: {target.schedule_active ? 'ativa' : 'inativa'} · {scheduleLabel(target)}</span>
           <span>Última avaliação: {formatTimestamp(target.last_evaluated_at)}</span>
           <span>Fonte: {target.last_source || 'sem leitura'}</span>
+          {target.crossing_review && <span>
+            {CROSSING_REVIEW_LABELS[target.crossing_review.reason]} · {formatTimestamp(target.crossing_review.observed_at)}
+          </span>}
           {target.active_episode && <span>Episódio ativo desde {formatTimestamp(target.violation_started_at)}</span>}
         </div>
       ))}
@@ -183,6 +193,9 @@ const GeofenceLiveLayer: React.FC = () => {
                     <i>{targetStateLabel(target)}</i>
                     <small>Agenda {target.schedule_active ? 'ativa' : 'inativa'} · {formatTimestamp(target.last_evaluated_at)}</small>
                     {target.active_episode && <small>Episódio ativo</small>}
+                    {target.crossing_review && <small>
+                      {CROSSING_REVIEW_LABELS[target.crossing_review.reason]} · {formatTimestamp(target.crossing_review.observed_at)}
+                    </small>}
                   </span>
                 ))}
               </button>

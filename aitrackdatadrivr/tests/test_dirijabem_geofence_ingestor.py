@@ -29,13 +29,13 @@ class FakeCursor:
                     'position_id': 101, 'observed_at': datetime(2026, 1, 1),
                     'longitude': -46.6, 'latitude': -23.5,
                     'user_id': 1, 'plate': 'TESTE',
-                    'recent_sample': False,
+                    'recent_sample': False, 'speed_kmh': None,
                 },
                 {
                     'position_id': 102, 'observed_at': datetime(2026, 1, 1),
                     'longitude': -46.6, 'latitude': -23.5,
                     'user_id': 1, 'plate': 'TESTE',
-                    'recent_sample': False,
+                    'recent_sample': False, 'speed_kmh': None,
                 },
             ]
         elif 'SELECT attempts FROM monitoramento.source_ingestion_failures' in normalized:
