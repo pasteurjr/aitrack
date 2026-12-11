@@ -13,7 +13,8 @@ export interface IntegrationHealthItem {
   reason_sanitized?: string;
   checked_at?: string;
   heartbeat_at?: string;
-  last_success_at?: string;
+  last_success_at?: string | null;
+  lag_seconds?: number | null;
   latency_ms?: number;
 }
 

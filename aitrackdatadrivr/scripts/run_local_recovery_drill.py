@@ -182,7 +182,7 @@ def seed(database, current):
         database.sql(migration.read_bytes())
     database.sql(b"""
         UPDATE monitoramento.health_components SET status='healthy' WHERE component_key='action_worker';
-        UPDATE monitoramento.integration_health SET status='healthy' WHERE source_code IN ('tracker','dirijabem');
+        UPDATE monitoramento.integration_health SET status='healthy',last_success_at=NOW(6) WHERE source_code IN ('tracker','dirijabem');
         INSERT INTO monitoramento.veiculos (id, public_id, descricao) VALUES (1, UUID(), 'R7 sintetico');
         INSERT INTO monitoramento.incidents (id, correlation_key, vehicle_id, incident_type, title, severity, primary_source)
           VALUES (1, 'r7-tracker', 1, 'geofence_exit', 'R7 Tracker', 'high', 'tracker'),

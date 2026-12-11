@@ -3,7 +3,7 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
 import { healthIntegrationService } from '../services/apiService';
-import HealthIntegrationsPanel from './HealthIntegrationsPanel';
+import HealthIntegrationsPanel, { buildHealthCards } from './HealthIntegrationsPanel';
 import { axe } from 'jest-axe';
 
 vi.mock('../services/apiService', () => ({
@@ -75,4 +75,18 @@ test('painel preenchido não possui violação axe detectável', async () => {
   const { container } = render(<HealthIntegrationsPanel />);
   await screen.findByRole('heading', { name: 'Saúde e integrações' });
   expect(await axe(container)).toHaveNoViolations();
+});
+
+test('preserva o horário da última recepção ao atualizar a consulta de saúde', () => {
+  const lastReception = '2026-12-11T12:00:00Z';
+  const cards = buildHealthCards({ components: [
+    {
+      component_key: 'tracker_ingestion', status: 'outage', last_success_at: lastReception,
+      heartbeat_at: '2026-12-11T12:03:01Z', lag_seconds: 181,
+      reason_sanitized: 'A fonte está indisponível por falta de telemetria recente.',
+    },
+    { component_key: 'dirijabem_ingestion', status: 'unknown', heartbeat_at: '2026-12-11T12:03:01Z' },
+  ] });
+  expect(cards[0]).toMatchObject({ checkedAt: lastReception, freshnessSeconds: 181, status: 'unhealthy' });
+  expect(cards[1]).toMatchObject({ checkedAt: undefined, freshnessSeconds: undefined, status: 'unknown' });
 });

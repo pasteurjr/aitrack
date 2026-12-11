@@ -499,9 +499,9 @@ def test_concurrent_authenticated_operators_and_supervisor_review(r7):
 
 
 def test_tracker_source_outage_does_not_open_vehicle_offline_episodes(r7):
-    from server import behavioral_engine, detector_policy_db, health_service, offline_detector, security_state_db
+    from server import behavioral_engine, detector_policy_db, offline_detector, security_state_db
 
-    db, _, _ = r7
+    db, app, _ = r7
     targets = (180, 181)
     for vehicle in targets:
         _register_vehicle(db, 'tracker', vehicle)
@@ -546,11 +546,16 @@ def test_tracker_source_outage_does_not_open_vehicle_offline_episodes(r7):
                 assert all(row['suppressed'] == 'integration_outage' and row['action'] is None
                            for row in selected)
                 suppressions.extend(selected)
-            # readiness atual usa o estado da integração. A falta de frescor
-            # é uma dimensão separada e precisa ficar registrada como achado.
-            stale_ready = health_service.readiness()['status']
+            stale = app.test_client().get('/api/health/ready')
+            assert stale.status_code == 503
+            not_ready = stale.get_json()
+            assert (not_ready['status'], not_ready['database'], not_ready['blocker_count']) == (
+                'not_ready', True, 1,
+            )
             for vehicle in targets:
                 _send_tracker(receiver, f'R7-TRK-{vehicle}', sample, datetime.now())
+            ready = app.test_client().get('/api/health/ready')
+            assert ready.status_code == 200 and ready.get_json()['blocker_count'] == 0
             recovered = [row for row in offline_detector.evaluate_due(now=live + timedelta(seconds=6))
                          if row['vehicle_id'] in targets]
             assert len(recovered) == 2 and all(row['state'] == 'normal' for row in recovered)
@@ -569,12 +574,83 @@ def test_tracker_source_outage_does_not_open_vehicle_offline_episodes(r7):
             'schema_version': 'r7-source-outage-rehearsal.v1',
             'generated_at': datetime.now(timezone.utc).isoformat(), 'armed_vehicles': len(targets),
             'consecutive_checks': 2, 'suppression_count': len(suppressions),
-            'reported_source_age_seconds': 181, 'readiness_with_stale_tracker_status_unchanged': stale_ready,
+            'reported_source_age_seconds': 181,
+            'readiness_http_when_stale': stale.status_code, 'readiness_http_after_new_packets': ready.status_code,
             'offline_vehicle_episodes': 0, 'incidents_for_these_vehicles': 0,
             'normal_vehicles_after_new_packets': len(recovered),
         })
     finally:
         behavioral_engine.reset_all()
+
+
+def test_dirijabem_freshness_and_recovery_use_accepted_positions(r7, monkeypatch):
+    from server.auth_service import create_user
+    from server.dirijabem_geofence_ingestor import poll_once
+    from server.offline_detector import record_source_success
+
+    db, app, password = r7
+    create_user('r7-auditor@homologacao.invalid', 'Auditor R7', password, 'ensaio', 'auditor')
+    auditor = Session(app, 'r7-auditor', password)
+    driver_vehicle = 182
+    driver = _register_vehicle(db, 'dirijabem', driver_vehicle)
+    trip_sample = Scenario('r7-source-lag', 'source_lag', False, 'Posição de controle.', (40, 40, 40))
+
+    def component():
+        health = auditor.get('/api/health/integrations')
+        return next(item for item in health['components'] if item['component_key'] == 'dirijabem_ingestion')
+
+    db.sql(b"""
+        UPDATE monitoramento.health_components SET status='healthy' WHERE critical=TRUE;
+        UPDATE monitoramento.integration_health SET status='healthy',last_success_at=NOW(6) WHERE source_code='tracker';
+        UPDATE monitoramento.integration_health SET status='unknown',last_success_at=NULL WHERE source_code='dirijabem';
+    """)
+    assert auditor.get('/api/health/ready', 503)['blocker_count'] == 1
+    assert component()['status'] == 'unknown'
+    assert poll_once() == 0
+
+    db.sql(b"""
+        UPDATE monitoramento.integration_health SET status='healthy',
+               last_success_at=NOW(6)-INTERVAL 75 SECOND WHERE source_code='dirijabem';
+    """)
+    assert component()['reason_code'] == 'SOURCE_TELEMETRY_LATE'
+    assert auditor.get('/api/health/ready')['blocker_count'] == 0
+    db.sql(b"""
+        UPDATE monitoramento.integration_health SET last_success_at=NOW(6)-INTERVAL 181 SECOND
+         WHERE source_code='dirijabem';
+    """)
+    stale = component()
+    assert stale['status'] == 'outage' and stale['lag_seconds'] >= 181
+    assert auditor.get('/api/health/ready', 503)['blocker_count'] == 1
+
+    # Se uma escrita mais antiga terminar depois, o relógio da fonte não regride.
+    with db.connect() as conn, conn.cursor(dictionary=True) as cursor:
+        record_source_success(cursor, 'dirijabem', datetime.now() - timedelta(minutes=8))
+        conn.commit()
+    assert component()['last_success_at'] == stale['last_success_at']
+
+    _send_dirijabem(monkeypatch, driver_vehicle, driver, trip_sample,
+                   datetime.now() - timedelta(minutes=8))
+    assert poll_once() == 3
+    assert component()['last_success_at'] == stale['last_success_at']
+    assert auditor.get('/api/health/ready', 503)['blocker_count'] == 1
+
+    _send_dirijabem(monkeypatch, driver_vehicle, driver, trip_sample,
+                   datetime.now() - timedelta(seconds=4))
+    assert poll_once() == 3
+    recovered = component()
+    assert recovered['status'] == 'healthy' and 0 <= recovered['lag_seconds'] < 60
+    assert datetime.fromisoformat(recovered['last_success_at']).tzinfo is not None
+    assert auditor.get('/api/health/ready')['blocker_count'] == 0
+    assert poll_once() == 0
+    assert component()['last_success_at'] == recovered['last_success_at']
+    _write_evidence('frescor-dirijabem', {
+        'schema_version': 'dirijabem-freshness-rehearsal.v1',
+        'generated_at': datetime.now(timezone.utc).isoformat(),
+        'source': 'dirijabem', 'initial_ready_http': 503, 'degraded_ready_http': 200,
+        'outage_ready_http': 503, 'outage_age_seconds': stale['lag_seconds'],
+        'delayed_trip_start_minutes': 8, 'delayed_points': 3, 'ready_http_after_delayed_trip': 503,
+        'new_points_for_recovery': 3, 'ready_http_after_recovery': 200, 'replayed_points': 0,
+    })
 
 
 def _local_request(port, path, *, expected=200, method='GET', payload=None, session_cookie=None):

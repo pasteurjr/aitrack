@@ -1195,6 +1195,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-11 | Pós-auditoria 6/6 · Decisão de frota real | Checkpoint `956e339` | Decisão concluída. GO para testes sintéticos, NO-GO para frota real. Os achados de detecção e frescor do Tracker e os aceites humanos e de implantação estão registrados em `docs/DECISAO_FROTA_REAL_6_DE_6_2026-12-11.md`. Falta fechar o exercício humano R7, etapa 5/6. |
 
+| 2026-12-11 | Correção após 6/6 · Prontidão por recepção | Checkpoint `cbeff30` | Tracker e Dirija Bem degradam aos 60 s e bloqueiam prontidão aos 120 s. MariaDB e Chromium confirmaram atraso e recuperação. Tracker sem falsos offline veiculares. Dirija Bem reconciliou posições históricas sem reabrir prontidão. 614 backend e 101 App 2 aprovados. Relatório `docs/VALIDACAO_FRESCOR_FONTES_2026-12-11.md`. |
+
 ---
 
 ## Apêndice A — Endpoints

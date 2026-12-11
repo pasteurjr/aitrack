@@ -92,11 +92,15 @@ def suppression_reason(
 
 
 def record_source_success(cursor, source_code: str, occurred_at: datetime):
+    if occurred_at.tzinfo is not None:
+        occurred_at = occurred_at.astimezone().replace(tzinfo=None)
     cursor.execute(
         "INSERT INTO monitoramento.integration_health "
         "(source_code,status,last_success_at,reason) VALUES (%s,'healthy',%s,NULL) "
-        "ON DUPLICATE KEY UPDATE status='healthy',last_success_at=VALUES(last_success_at),"
-        "reason=NULL",
+        "ON DUPLICATE KEY UPDATE "
+        "status=IF(last_success_at IS NULL OR VALUES(last_success_at)>last_success_at,'healthy',status),"
+        "reason=IF(last_success_at IS NULL OR VALUES(last_success_at)>last_success_at,NULL,reason),"
+        "last_success_at=GREATEST(COALESCE(last_success_at,VALUES(last_success_at)),VALUES(last_success_at))",
         (source_code, occurred_at),
     )
 

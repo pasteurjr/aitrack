@@ -1,0 +1,13 @@
+{
+  "schema_version": "r7-source-outage-rehearsal.v1",
+  "generated_at": "2026-12-11T13:20:54.395675+00:00",
+  "armed_vehicles": 2,
+  "consecutive_checks": 2,
+  "suppression_count": 4,
+  "reported_source_age_seconds": 181,
+  "readiness_http_when_stale": 503,
+  "readiness_http_after_new_packets": 200,
+  "offline_vehicle_episodes": 0,
+  "incidents_for_these_vehicles": 0,
+  "normal_vehicles_after_new_packets": 2
+}

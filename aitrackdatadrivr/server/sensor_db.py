@@ -112,8 +112,9 @@ def persist_tracker_readings(
     if protocol not in {'maxtrack', 'suntech', 'queclink'}:
         raise ValueError(f'Protocolo Tracker não suportado: {protocol or "ausente"}')
     observed_at = _naive_utc(data.get('timestamp'))
-    received_at = _naive_utc(received_at or datetime.utcnow())
+    received_at = received_at or datetime.now()
     offline_detector.record_source_success(cursor, 'tracker', received_at)
+    received_at = _naive_utc(received_at)
     device_id = data.get('device_id')
     external_device_id = str(device_id or f'vehicle:{tracker_vehicle_id}')
     vehicle_id = _resolve_vehicle_id(cursor, tracker_vehicle_id, device_id)

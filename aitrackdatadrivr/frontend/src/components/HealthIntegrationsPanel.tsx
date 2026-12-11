@@ -19,6 +19,7 @@ interface HealthCardDefinition {
 interface HealthCardData extends HealthCardDefinition {
   checkedAt?: string;
   latencyMs?: number;
+  freshnessSeconds?: number;
   message: string;
   status: IntegrationHealthStatus;
 }
@@ -39,6 +40,8 @@ const STATUS_PRESENTATION: Record<IntegrationHealthStatus, { color: string; labe
   unhealthy: { color: '#f87171', label: 'Indisponível' },
   unknown: { color: '#94a3b8', label: 'Desconhecido' },
 };
+
+const isTelemetrySource = (key: string) => key === 'tracker' || key === 'dirijabem';
 
 const normalizeKey = (value: string) => value.trim().toLowerCase().replace(/[\s-]+/g, '_');
 
@@ -86,7 +89,10 @@ export const buildHealthCards = (payload: IntegrationHealthResponse): HealthCard
     const latencyValues = items.map(value => value.latency_ms).filter((value): value is number => typeof value === 'number');
     return {
       ...definition,
-      checkedAt: item?.checked_at ?? item?.heartbeat_at ?? item?.last_success_at,
+      checkedAt: (isTelemetrySource(definition.key)
+        ? item?.last_success_at
+        : item?.checked_at ?? item?.heartbeat_at ?? item?.last_success_at) ?? undefined,
+      freshnessSeconds: item?.lag_seconds ?? undefined,
       latencyMs: latencyValues.length ? Math.max(...latencyValues) : undefined,
       message: item?.message ?? item?.detail ?? item?.reason_sanitized
         ?? (items.length > 1 ? `${items.length} processos verificados.` : item ? 'Integração verificada.' : 'Sem dados desta integração.'),
@@ -164,8 +170,14 @@ const HealthIntegrationsPanel: React.FC = () => {
               </div>
               <p className="health-card__message">{card.message}</p>
               <dl>
-                <dt>Última verificação</dt>
-                <dd>{formatTimestamp(card.checkedAt ?? payload?.generated_at ?? payload?.checked_at)}</dd>
+                <dt>{isTelemetrySource(card.key) ? 'Última recepção' : 'Última verificação'}</dt>
+                <dd>{formatTimestamp(isTelemetrySource(card.key)
+                  ? card.checkedAt
+                  : card.checkedAt ?? payload?.generated_at ?? payload?.checked_at)}</dd>
+                {isTelemetrySource(card.key) && typeof card.freshnessSeconds === 'number' && <>
+                  <dt>Tempo sem dados</dt>
+                  <dd>{card.freshnessSeconds} s</dd>
+                </>}
                 {typeof card.latencyMs === 'number' && <>
                   <dt>Latência</dt>
                   <dd>{card.latencyMs} ms</dd>

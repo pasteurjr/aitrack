@@ -452,9 +452,26 @@ def test_browser_keyboard_homologation(homologation):
 
                 auditor = page_for_role()
                 login(auditor, origin, 'auditor')
+                db.sql(b"""
+                    UPDATE monitoramento.integration_health
+                       SET status='healthy',last_success_at=NOW(6)-INTERVAL 181 SECOND WHERE source_code='tracker';
+                    UPDATE monitoramento.integration_health
+                       SET status='healthy',last_success_at=NOW(6)-INTERVAL 75 SECOND WHERE source_code='dirijabem';
+                """)
                 press(auditor, auditor.get_by_role('button', name='Saúde', exact=False))
                 expect(auditor.get_by_role('heading', name='Saúde e integrações')).to_be_visible()
                 expect(auditor.get_by_role('region', name='Integrações monitoradas')).to_be_visible()
+                tracker = auditor.get_by_role('article', name='Tracker: Indisponível')
+                expect(tracker).to_contain_text('Última recepção')
+                expect(tracker).to_contain_text('Tempo sem dados')
+                expect(tracker).to_contain_text('A fonte está indisponível por falta de telemetria recente.')
+                expect(auditor.get_by_role('article', name='Dirija Bem: Degradado')).to_be_visible()
+                screenshot(auditor, 'saude-fontes-atrasadas')
+                db.sql(b"UPDATE monitoramento.integration_health SET last_success_at=NOW(6);")
+                press(auditor, auditor.get_by_role('button', name='Dashboard', exact=False))
+                press(auditor, auditor.get_by_role('button', name='Saúde', exact=False))
+                expect(auditor.get_by_role('article', name='Tracker: Saudável')).to_be_visible()
+                expect(auditor.get_by_role('article', name='Dirija Bem: Saudável')).to_be_visible()
                 screenshot(auditor, 'saude-perfil-auditor')
                 auditor.close()
 

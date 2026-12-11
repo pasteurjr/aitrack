@@ -258,3 +258,11 @@ A [auditoria de 28/11/2026](docs/AUDITORIA_ESTADO_AITRACK_2026-11-28.md) definiu
 | 6/6 | Reavaliar o GO para frota real. | Analisar indicadores, suporte, autorização dos canais e gates de implantação. | **Concluída em 11/12/2026 com NO-GO para frota real.** Os testes controlados seguem liberados. A avaliação registrou falhas críticas de detecção em cenário sintético, prontidão com Tracker atrasado e homologações humanas, externas e do ambiente-alvo pendentes. Auditorias dos lockfiles e do manifesto Python registraram zero avisos conhecidos no escopo consultado. Checkpoint `956e339`. [Decisão e critérios de liberação](docs/DECISAO_FROTA_REAL_6_DE_6_2026-12-11.md). |
 
 **Saldo após a auditoria:** uma etapa aberta. A 5/6 aguarda exercício, revisão dos achados e aceite da equipe. A avaliação 6/6 está concluída. O piloto real permanece NO-GO.
+
+## 10. Correções após a decisão de frota real
+
+| Descrição | Resultado esperado | Resultado obtido |
+|---|---|---|
+| Prontidão pela última recepção do Tracker e do Dirija Bem | Exibir atraso por fonte, bloquear prontidão na indisponibilidade e recuperar com recepção aceita, preservando a distinção entre fonte e veículo offline. | **Validada em 11/12/2026.** Aos 60 s a fonte degrada. Aos 120 s a API passa a 503. Pacotes Tracker e posições recentes Dirija Bem recuperaram HTTP 200. O Dirija Bem conciliou pontos históricos com prontidão bloqueada. Não foram abertos incidentes de offline veicular. Chromium mostrou os dois estados e a recuperação. 614 testes backend e 101 App 2 aprovados. Checkpoint `cbeff30`. [Relatório e capturas](docs/VALIDACAO_FRESCOR_FONTES_2026-12-11.md). |
+
+**Próximo trabalho técnico:** revisar os falsos positivos e negativos de cercas e direção perigosa. O exercício humano R7 continua como a etapa aberta da rodada de seis avaliações.
