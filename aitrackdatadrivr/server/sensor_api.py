@@ -2,6 +2,7 @@
 
 import logging
 
+from .tenant_access import canonical_vehicle_visible
 from flask import Blueprint, jsonify, request
 
 from . import sensor_db
@@ -10,6 +11,13 @@ from . import power_detector
 
 sensor_bp = Blueprint('sensors', __name__, url_prefix='/api/vehicles')
 logger = logging.getLogger(__name__)
+
+
+@sensor_bp.before_request
+def require_vehicle_scope():
+    vehicle_id = (request.view_args or {}).get('vehicle_id')
+    if vehicle_id is not None and not canonical_vehicle_visible(vehicle_id):
+        return jsonify({'code': 'VEHICLE_NOT_FOUND'}), 404
 
 
 @sensor_bp.route('/<int:vehicle_id>/sensors', methods=['GET'])

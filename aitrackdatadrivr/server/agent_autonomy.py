@@ -6,6 +6,7 @@ from typing import Callable, Dict, Optional
 
 from .agent_decision_schema import ACTION_TYPES, SENSITIVE_ACTIONS, validate_decision
 from .monitor_db import get_connection
+from .tenant_scope import current_tenant_id
 
 
 AUTONOMY_LEVELS = {'observe', 'recommend', 'approval', 'execute'}
@@ -153,12 +154,15 @@ def add_autonomy_policy(config_version_id: int, value: Dict,
     actor, reason = str(actor or '').strip(), str(reason or '').strip()
     if not actor or len(reason) < 5:
         raise ValueError('actor e reason são obrigatórios')
+    tenant = current_tenant_id(required=False)
     conn = get_connection(); cursor = conn.cursor(dictionary=True)
     try:
         conn.start_transaction()
         cursor.execute(
-            "SELECT status FROM monitoramento.agent_config_versions WHERE id=%s FOR UPDATE",
-            (config_version_id,),
+            "SELECT v.status FROM monitoramento.agent_config_versions v "
+            "JOIN monitoramento.agent_definitions a ON a.id=v.agent_id WHERE v.id=%s" +
+            (' AND a.tenant_id=%s' if tenant else '') + ' FOR UPDATE',
+            (config_version_id, tenant) if tenant else (config_version_id,),
         )
         config = cursor.fetchone()
         if not config:

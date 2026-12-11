@@ -5,6 +5,7 @@ from typing import Dict
 
 from .incident_db import transition_incident
 from .monitor_db import get_connection
+from .tenant_scope import current_tenant_id
 
 
 class AgentControlConflict(ValueError):pass
@@ -30,6 +31,12 @@ def _serialize(row):
 def get_control(incident_id: int):
     conn=get_connection();cursor=conn.cursor(dictionary=True)
     try:
+        tenant = current_tenant_id(required=False)
+        if tenant:
+            cursor.execute("SELECT id FROM monitoramento.incidents WHERE id=%s AND tenant_id=%s",
+                           (incident_id, tenant))
+            if cursor.fetchone() is None:
+                raise LookupError('Incidente não encontrado')
         cursor.execute("SELECT * FROM monitoramento.agent_incident_controls WHERE incident_id=%s",(incident_id,))
         row=cursor.fetchone()
         return _serialize(row) if row else {'incident_id':incident_id,'control_state':'active','version':1,'human_owner_id':None,'reason':None,'implicit':True}
@@ -43,7 +50,11 @@ def transition_control(incident_id: int,command: str,payload: Dict,connection=No
     owns_connection=connection is None;conn=connection or get_connection();cursor=conn.cursor(dictionary=True)
     try:
         if owns_connection:conn.start_transaction()
-        cursor.execute("SELECT id,version FROM monitoramento.incidents WHERE id=%s FOR UPDATE",(incident_id,));incident=cursor.fetchone()
+        tenant = current_tenant_id(required=False)
+        cursor.execute("SELECT id,version FROM monitoramento.incidents WHERE id=%s" +
+                       (" AND tenant_id=%s" if tenant else "") + " FOR UPDATE",
+                       (incident_id, tenant) if tenant else (incident_id,))
+        incident=cursor.fetchone()
         if not incident:raise LookupError('Incidente não encontrado')
         cursor.execute("SELECT incident_id FROM monitoramento.agent_incident_control_audit WHERE idempotency_key=%s",(key,));replay=cursor.fetchone()
         if replay:

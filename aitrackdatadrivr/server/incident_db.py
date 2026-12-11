@@ -11,6 +11,7 @@ from .identity_db import configured_read_mode
 from .incident_state_machine import FALSE_NEGATIVE_REASONS, plan_transition
 from .incident_sla import deadline_for, enrich_sla
 from .action_queue_db import list_incident_action_timeline
+from .tenant_access import binding_exists, vehicle_scope
 from .tenant_scope import current_tenant_id
 from .audit_service import record_event
 
@@ -28,7 +29,7 @@ INCIDENT_SELECT = """
            (SELECT vi.valor_externo
               FROM monitoramento.veiculo_identidades vi
              WHERE vi.vehicle_id = v.id AND vi.fonte_codigo = 'tracker'
-               AND vi.tipo_identidade = 'device_id' AND vi.ativo = TRUE
+               AND vi.tipo_identidade = 'device_id' AND vi.ativo = TRUE{tracker_binding}
              ORDER BY vi.principal DESC, vi.id LIMIT 1) AS device_id,
            (SELECT CAST(mi.valor_externo AS UNSIGNED)
               FROM monitoramento.veiculo_motorista_vinculos vmv
@@ -36,7 +37,7 @@ INCIDENT_SELECT = """
                 ON mi.driver_id = vmv.driver_id
                AND mi.fonte_codigo = 'dirijabem'
                AND mi.tipo_identidade = 'user_id' AND mi.ativo = TRUE
-             WHERE vmv.vehicle_id = v.id
+             WHERE vmv.vehicle_id = v.id{driver_binding}
              ORDER BY COALESCE(vmv.valido_ate, '9999-12-31') DESC,
                       vmv.valido_desde DESC LIMIT 1) AS codusu,
            v.placa, v.descricao AS vehicle_name,
@@ -44,15 +45,18 @@ INCIDENT_SELECT = """
              WHEN EXISTS (
                SELECT 1 FROM monitoramento.veiculo_identidades vi
                 WHERE vi.vehicle_id = v.id AND vi.fonte_codigo = 'tracker'
-                  AND vi.ativo = TRUE
+                  AND vi.ativo = TRUE{tracker_binding}
              ) AND EXISTS (
                SELECT 1 FROM monitoramento.veiculo_motorista_vinculos vmv
-                WHERE vmv.vehicle_id = v.id AND vmv.fonte_codigo = 'dirijabem'
+                JOIN monitoramento.motorista_identidades mi ON mi.driver_id=vmv.driver_id
+                WHERE vmv.vehicle_id=v.id AND vmv.fonte_codigo='dirijabem'
+                  AND mi.fonte_codigo='dirijabem' AND mi.tipo_identidade='user_id'
+                  AND mi.ativo=TRUE{driver_binding}
              ) THEN 'both'
              WHEN EXISTS (
                SELECT 1 FROM monitoramento.veiculo_identidades vi
                 WHERE vi.vehicle_id = v.id AND vi.fonte_codigo = 'tracker'
-                  AND vi.ativo = TRUE
+                  AND vi.ativo = TRUE{tracker_binding}
              ) THEN 'tracker_only' ELSE 'app_only'
            END AS vehicle_identity_type,
            m.nome AS monitor_name,
@@ -61,8 +65,22 @@ INCIDENT_SELECT = """
              WHERE it.incident_id = i.id) AS timeline_entries
       FROM monitoramento.incidents i
       JOIN monitoramento.veiculos v ON v.id = i.vehicle_id
- LEFT JOIN monitoramento.monitores m ON m.id = i.monitor_id
+ LEFT JOIN monitoramento.monitores m ON m.id = i.monitor_id{monitor_binding}
 """
+
+
+def _incident_select(tenant):
+    if tenant is None:
+        return INCIDENT_SELECT.format(tracker_binding='', driver_binding='', monitor_binding='')
+    return INCIDENT_SELECT.format(
+        tracker_binding=" AND vi.tipo_identidade='device_id' AND " + binding_exists(
+            'tracker', 'device_id', 'vi.valor_externo', tenant_expression='i.tenant_id',
+        ),
+        driver_binding=' AND ' + binding_exists(
+            'dirijabem', 'user_id', 'mi.valor_externo', tenant_expression='i.tenant_id',
+        ),
+        monitor_binding=' AND m.tenant_id=i.tenant_id',
+    )
 
 
 def serialize_record(record: Dict) -> Dict:
@@ -118,7 +136,7 @@ def list_incidents(filters: Dict, limit: int, offset: int, tenant_id=None) -> Tu
         )
         total = int(cursor.fetchone()['total'])
         cursor.execute(
-            INCIDENT_SELECT + where_sql
+            _incident_select(tenant_id) + where_sql
             + " ORDER BY CASE"
               " WHEN i.status NOT IN ('resolved', 'closed') AND i.sla_due_at < CURRENT_TIMESTAMP(6) THEN 0"
               " WHEN i.status = 'escalated' THEN 1 ELSE 2 END,"
@@ -139,7 +157,7 @@ def get_incident(incident_id: int, timeline_limit: int, tenant_id=None) -> Optio
     try:
         tenant_sql = ' AND i.tenant_id = %s' if tenant_id is not None else ''
         params = (incident_id, tenant_id) if tenant_id is not None else (incident_id,)
-        cursor.execute(INCIDENT_SELECT + ' WHERE i.id = %s' + tenant_sql, params)
+        cursor.execute(_incident_select(tenant_id) + ' WHERE i.id = %s' + tenant_sql, params)
         incident = cursor.fetchone()
         if not incident:
             return None
@@ -457,6 +475,10 @@ def create_false_negative(data: Dict, actor: Dict, idempotency_key: str, connect
         raise ValueError('idempotency_key deve ter entre 1 e 150 caracteres')
 
     idempotency_key = idempotency_key.strip()
+    legacy_key = idempotency_key
+    if tenant_id is not None:
+        digest = hashlib.sha256(f'{tenant_id}:{idempotency_key}'.encode()).hexdigest()
+        idempotency_key = f'false-negative:{digest}'
     correlation_key = f'false-negative:{idempotency_key}'
     if len(correlation_key) > 150:
         digest = hashlib.sha256(correlation_key.encode('utf-8')).hexdigest()
@@ -465,10 +487,18 @@ def create_false_negative(data: Dict, actor: Dict, idempotency_key: str, connect
     conn = connection or get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute(
-            'SELECT incident_id FROM monitoramento.incident_timeline WHERE idempotency_key = %s',
-            (idempotency_key,),
-        )
+        if tenant_id is None:
+            cursor.execute(
+                'SELECT incident_id FROM monitoramento.incident_timeline WHERE idempotency_key = %s',
+                (idempotency_key,),
+            )
+        else:
+            cursor.execute("""
+                SELECT i.id AS incident_id FROM monitoramento.incident_timeline t
+                  JOIN monitoramento.incidents i ON i.id=t.incident_id
+                 WHERE i.tenant_id=%s AND t.entry_type='false_negative_reported'
+                   AND t.idempotency_key IN (%s,%s)
+            """, (tenant_id, idempotency_key, legacy_key))
         replay = cursor.fetchone()
         if replay:
             tenant_sql = ' AND tenant_id = %s' if tenant_id is not None else ''
@@ -485,7 +515,16 @@ def create_false_negative(data: Dict, actor: Dict, idempotency_key: str, connect
             result['idempotent_replay'] = True
             return result
 
-        operational_vehicle_id = _resolve_input_vehicle_id(cursor, vehicle_id)
+        if tenant_id is not None:
+            # A frota autenticada devolve IDs canônicos em todos os modos de leitura.
+            cursor.execute(f"""SELECT v.id FROM monitoramento.veiculos v WHERE v.id=%s
+                               AND v.ativo=TRUE AND v.merged_into_id IS NULL
+                               AND {vehicle_scope('v.id')}""", (vehicle_id, tenant_id, tenant_id))
+            if not cursor.fetchone():
+                raise IncidentNotFound()
+            operational_vehicle_id = vehicle_id
+        else:
+            operational_vehicle_id = _resolve_input_vehicle_id(cursor, vehicle_id)
         cursor.execute("""
             INSERT INTO monitoramento.incidents
                 (tenant_id, correlation_key, vehicle_id, legacy_vehicle_id,

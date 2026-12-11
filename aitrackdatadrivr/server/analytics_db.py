@@ -1,6 +1,8 @@
 """Agregações históricas limitadas por período e origem."""
 
 from .monitor_db import get_connection
+from .tenant_access import binding_exists, vehicle_scope
+from .tenant_scope import current_tenant_id
 from .analytics_exposure import FORMULA_VERSION, normalize_event_count
 
 
@@ -21,13 +23,24 @@ def aggregate_behavior(period, sources, connection=None):
     cursor = conn.cursor(dictionary=True)
     source_placeholders = ','.join(['%s'] * len(sources))
     params = (period.start_utc, period.end_utc, *sources)
+    tenant = current_tenant_id(required=False)
+    event_scope = exposure_scope = ''
+    if tenant:
+        event_scope = (
+            f" AND {SOURCE_SQL}='tracker' AND {binding_exists('tracker', 'device_id', 'e.device_id')}"
+        )
+        exposure_scope = (
+            f" AND ((source='tracker' AND {vehicle_scope('b.vehicle_id', 'tracker')})"
+            f" OR (source='dirijabem' AND {vehicle_scope('b.vehicle_id', 'dirijabem')}))"
+        )
+        params += (tenant,)
     try:
         cursor.execute(
             f"""SELECT {SOURCE_SQL} source, te.codigo event_type, COUNT(*) total
                   FROM tracker.eventos e
                   JOIN tracker.tipo_evento te ON te.id=e.tipo_evento_id
                  WHERE e.timestamp >= %s AND e.timestamp < %s
-                   AND {SOURCE_SQL} IN ({source_placeholders})
+                   AND {SOURCE_SQL} IN ({source_placeholders}){event_scope}
                  GROUP BY source, te.codigo
                  ORDER BY source, total DESC, te.codigo""",
             params,
@@ -37,24 +50,50 @@ def aggregate_behavior(period, sources, connection=None):
             f"""SELECT {SOURCE_SQL} source, e.device_id, COUNT(*) total
                   FROM tracker.eventos e
                  WHERE e.timestamp >= %s AND e.timestamp < %s
-                   AND {SOURCE_SQL} IN ({source_placeholders})
+                   AND {SOURCE_SQL} IN ({source_placeholders}){event_scope}
                  GROUP BY source, e.device_id
                  ORDER BY total DESC, source, e.device_id LIMIT 100""",
             params,
         )
         by_vehicle = cursor.fetchall()
+        if tenant and 'dirijabem' in sources:
+            # Episódios do aplicativo são gravados na timeline do incidente.
+            # A empresa persistida preserva o isolamento após troca de motorista.
+            cursor.execute("""
+                SELECT 'dirijabem' source, i.incident_type event_type,
+                       CONCAT('vehicle:', i.vehicle_id) device_id, COUNT(*) total
+                  FROM monitoramento.incident_timeline t
+                  JOIN monitoramento.incidents i ON i.id=t.incident_id
+                 WHERE i.tenant_id=%s AND t.event_source='dirijabem'
+                   AND t.evidence_type='behavior_episode'
+                   AND t.occurred_at >= %s AND t.occurred_at < %s
+                 GROUP BY i.incident_type, i.vehicle_id
+            """, (tenant, period.start_utc, period.end_utc))
+            dirijabem_types = {}
+            dirijabem_vehicles = {}
+            for row in cursor.fetchall():
+                event_type, device_id, total = row['event_type'], row['device_id'], row['total']
+                dirijabem_types[event_type] = dirijabem_types.get(event_type, 0) + total
+                dirijabem_vehicles[device_id] = dirijabem_vehicles.get(device_id, 0) + total
+            by_type.extend({'source': 'dirijabem', 'event_type': kind, 'total': count}
+                           for kind, count in dirijabem_types.items())
+            by_type.sort(key=lambda row: (row['source'], -row['total'], row['event_type']))
+            by_vehicle.extend({'source': 'dirijabem', 'device_id': device, 'total': count}
+                              for device, count in dirijabem_vehicles.items())
+            by_vehicle.sort(key=lambda row: (-row['total'], row['source'], row['device_id']))
+            by_vehicle = by_vehicle[:100]
         cursor.execute(
             f"""SELECT source, SUM(distance_km) distance_km,
                        SUM(driving_seconds) driving_seconds,
                        SUM(valid_points) valid_points,
                        SUM(discarded_points) discarded_points,
                        COUNT(*) bucket_count
-                  FROM monitoramento.analytics_exposure_buckets
+                  FROM monitoramento.analytics_exposure_buckets b
                  WHERE bucket_start >= %s AND bucket_end <= %s
                    AND formula_version=%s
-                   AND source IN ({source_placeholders})
+                   AND source IN ({source_placeholders}){exposure_scope}
                  GROUP BY source""",
-            (period.start_utc, period.end_utc, FORMULA_VERSION, *sources),
+            (period.start_utc, period.end_utc, FORMULA_VERSION, *sources) + ((tenant, tenant) if tenant else ()),
         )
         exposure_rows = {row['source']: row for row in cursor.fetchall()}
     finally:

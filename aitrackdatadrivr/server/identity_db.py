@@ -6,6 +6,8 @@ import re
 from typing import Callable, Dict, List, Optional
 
 from .monitor_db import get_connection
+from .tenant_access import binding_exists
+from .tenant_scope import current_tenant_id
 
 
 logger = logging.getLogger(__name__)
@@ -113,6 +115,48 @@ def _normalized_plates(records: List[Dict]) -> set:
     }
 
 
+def tenant_vehicle_records(tenant_id):
+    """Projeta apenas as identidades autorizadas, inclusive em um veículo misto."""
+    with get_connection() as conn, conn.cursor(dictionary=True) as cursor:
+        cursor.execute(f"""
+            SELECT v.id, v.placa, v.descricao, v.ativo,
+                   (SELECT vi.valor_externo FROM monitoramento.veiculo_identidades vi
+                     WHERE vi.vehicle_id=v.id AND vi.fonte_codigo='tracker'
+                       AND vi.tipo_identidade='device_id' AND vi.ativo=TRUE
+                       AND {binding_exists('tracker', 'device_id', 'vi.valor_externo')}
+                     ORDER BY vi.principal DESC, vi.id LIMIT 1) device_id,
+                   (SELECT CAST(mi.valor_externo AS UNSIGNED)
+                      FROM monitoramento.veiculo_motorista_vinculos vmv
+                      JOIN monitoramento.motorista_identidades mi ON mi.driver_id=vmv.driver_id
+                      JOIN monitoramento.motoristas m ON m.id=mi.driver_id AND m.ativo=TRUE
+                     WHERE vmv.vehicle_id=v.id AND vmv.fonte_codigo='dirijabem'
+                       AND vmv.valido_desde<=CURRENT_TIMESTAMP(6)
+                       AND (vmv.valido_ate IS NULL OR vmv.valido_ate>=CURRENT_TIMESTAMP(6))
+                       AND mi.fonte_codigo='dirijabem' AND mi.tipo_identidade='user_id' AND mi.ativo=TRUE
+                       AND {binding_exists('dirijabem', 'user_id', 'mi.valor_externo')}
+                     ORDER BY vmv.valido_desde DESC, vmv.id DESC, mi.id LIMIT 1) codusu
+              FROM monitoramento.veiculos v
+             WHERE v.ativo=TRUE AND v.merged_into_id IS NULL
+            HAVING device_id IS NOT NULL OR codusu IS NOT NULL
+             ORDER BY v.placa,v.id
+        """, (tenant_id, tenant_id))
+        records = cursor.fetchall()
+        for record in records:
+            device = record['device_id']
+            record['tipo'] = ('both' if record['codusu'] else 'tracker_only') if device else 'app_only'
+            record['veicod'] = None
+        devices = [record['device_id'] for record in records if record['device_id']]
+        if devices:
+            placeholders = ','.join(['%s'] * len(devices))
+            cursor.execute(f"""SELECT VEI_DEVICE_ID, MIN(VEICOD) AS veicod
+                                 FROM tracker.veiculos WHERE VEI_DEVICE_ID IN ({placeholders})
+                                GROUP BY VEI_DEVICE_ID""", tuple(devices))
+            legacy_ids = {row['VEI_DEVICE_ID']: row['veicod'] for row in cursor.fetchall()}
+            for record in records:
+                record['veicod'] = legacy_ids.get(record['device_id'])
+        return records
+
+
 def compare_read_models(legacy: List[Dict], operational: List[Dict]) -> Dict:
     legacy_plates = _normalized_plates(legacy)
     operational_plates = _normalized_plates(operational)
@@ -131,6 +175,9 @@ def get_unified_vehicle_records(
     operational_loader: Callable[[], List[Dict]] = operational_vehicle_records,
 ) -> List[Dict]:
     """Seleciona o read model sem esconder falhas ou quebrar contratos legados."""
+    tenant_id = current_tenant_id(required=False)
+    if tenant_id is not None:
+        return tenant_vehicle_records(tenant_id)
     mode = mode or configured_read_mode()
     if mode not in VALID_READ_MODES:
         raise ValueError(f'Modo de identidade inválido: {mode}')

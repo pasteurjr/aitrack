@@ -1,14 +1,14 @@
 # Plano incremental para operação real
 
-**Atualizado em:** 10/12/2026 21:06 (`America/Sao_Paulo`)
+**Atualizado em:** 11/12/2026 (`America/Sao_Paulo`)
 
 **Checkpoint pré-R5:** `11bc9ec` — antes de testar agentes e barreiras de ação, em 26/11/2026.
 
 **Etapas da rodada anterior:** 74/74 concluídas
 
-**Etapas restantes:** 1 (R7). R8 foi concluída com decisão NO-GO. R6 automatizada passou, mas homologação humana com leitor de tela e nos fluxos autenticados continua pendente. R2 foi dispensada para testes; a exposição histórica permanece. R4 reprovou o score como gatilho único; R5 foi validada somente em simulação local.
+**Etapas restantes:** 1 (R7). R8 foi concluída com decisão NO-GO. R6 automatizada passou, inclusive nos fluxos autenticados. O aceite humano com leitor de tela continua pendente. R2 foi dispensada para testes; a exposição histórica permanece. R4 reprovou o score como gatilho único; R5 foi validada somente em simulação local.
 
-**Trabalho técnico após a auditoria:** etapas 1/6 a 3/6 validadas em MariaDB isolado. Próxima etapa 4/6, homologação de acessos e fluxos. Ver seção 9.
+**Trabalho técnico após a auditoria:** etapas 1/6 a 4/6 validadas em MariaDB isolado. Próxima etapa 5/6, exercício operacional R7. Ver seção 9.
 
 **Estado do piloto:** **NO-GO** até resolver os gates registrados em `docs/DECISAO_PILOTO_CONTROLADO_2026-11-25.md`
 
@@ -253,8 +253,8 @@ A [auditoria de 28/11/2026](docs/AUDITORIA_ESTADO_AITRACK_2026-11-28.md) definiu
 | 1/6 | Corrigir a persistência de incidentes. | Gravar empresa de origem verificada, preservar eventos Tracker sem vínculo, correlacionar saída de cerca e repetir evidência sem duplicação. | **Validada em MariaDB isolado em 10/12/2026.** Tracker preservou 2 eventos/2 scores. Tracker e Dirija Bem fundiram 2 evidências de comportamento quando associadas à mesma empresa. Uma correlação de cerca retida foi recuperada uma vez por dois workers concorrentes. Três eventos de cerca das duas fontes ficaram em dois incidentes. Backend 584 aprovados e 12 opt-in ignorados. Checkpoint `03739f7`. [Relatório](docs/VALIDACAO_A01_INCIDENTES_2026-12-10.md). |
 | 2/6 | Fechar o ciclo dos dois simuladores e retirar a lista fixa Dirija Bem. | Provocar posições, viagem, evento e cerca com origem correta, persistência e consulta pela API e tela. | **Validada em 10/12/2026 20:55.** Dois simuladores, MariaDB isolado, API autenticada e Chromium. Quatro posições por fonte, cinco incidentes, duas violações de cerca e zero pontos reaplicados pelo segundo polling. Diretório por empresa, rota ativa no mapa e seleção sem iniciar replay. Backend 593 aprovados e 12 opt-in ignorados. App 2: 98 testes e build aprovados. Checkpoint `ed29211`. [Resultado e capturas](docs/VALIDACAO_SIMULADORES_2_DE_6_2026-12-10.md). |
 | 3/6 | Ligar o agente ao incidente e validar uma ação local. | Demonstrar job, decisão, autorização e recibo simulado, com revisão humana, fallback e idempotência. | **Validada em 10/12/2026 21:06.** Incidente novo enfileira análise para agente ativo da empresa e do alvo. No MariaDB isolado, 3 jobs, 3 decisões e 1 recibo no ciclo principal. Caso crítico e fallback exigiram revisão. Pausa, tomada de controle, reserva vencida e repetição validados. Chromium confirmou o recibo em Execuções IA. Backend 595 aprovados e 12 opt-in ignorados. App 2: 100 testes e build aprovados. Checkpoint `853701b`. [Relatório e captura](docs/VALIDACAO_AGENTES_3_DE_6_2026-12-10.md). |
-| 4/6 | Completar o ambiente de homologação. | Cobrir escopo por empresa, permissões e acessibilidade nos fluxos reais de homologação. | **Próxima.** |
-| 5/6 | Exercitar R7 com a equipe e medir detecção. | Registrar resultados com operadores e supervisor e revisar taxas por fonte/classe. | Pendente. |
+| 4/6 | Completar o ambiente de homologação. | Cobrir escopo por empresa, permissões e acessibilidade nos fluxos reais de homologação. | **Validada em 11/12/2026.** Duas empresas, seis papéis e MariaDB isolado. Frota, incidentes, agentes, cercas, notificações, relatórios e replay verificados. Chromium confirmou abertura e retorno de foco do incidente e gravação de círculo e polígono pelo teclado. Backend 600 aprovados e 12 opt-in ignorados. App 2 com 100 testes aprovados, TypeScript e build. Checkpoint `fd70a92`. [Relatório e capturas](docs/VALIDACAO_HOMOLOGACAO_4_DE_6_2026-12-11.md). |
+| 5/6 | Exercitar R7 com a equipe e medir detecção. | Registrar resultados com operadores e supervisor e revisar taxas por fonte/classe. | **Próxima.** |
 | 6/6 | Reavaliar o GO para frota real. | Analisar indicadores, suporte, autorização dos canais e gates de implantação. | Pendente. |
 
-**Saldo técnico após a auditoria:** três etapas. O exercício formal de R7 permanece em aberto e o piloto real segue NO-GO.
+**Saldo técnico após a auditoria:** duas etapas. O exercício formal de R7 permanece em aberto e o piloto real segue NO-GO.

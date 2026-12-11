@@ -1,6 +1,7 @@
 """API do estado patrimonial armado/desarmado."""
 
 import logging
+from .tenant_access import canonical_vehicle_visible
 from flask import Blueprint, jsonify, request
 
 from . import security_state_db
@@ -8,6 +9,13 @@ from . import security_state_db
 
 security_state_bp = Blueprint('security_state', __name__, url_prefix='/api/vehicles')
 logger = logging.getLogger(__name__)
+
+
+@security_state_bp.before_request
+def require_vehicle_scope():
+    vehicle_id = (request.view_args or {}).get('vehicle_id')
+    if vehicle_id is not None and not canonical_vehicle_visible(vehicle_id):
+        return jsonify({'code': 'VEHICLE_NOT_FOUND'}), 404
 
 
 @security_state_bp.route('/<int:vehicle_id>/security-state', methods=['GET'])

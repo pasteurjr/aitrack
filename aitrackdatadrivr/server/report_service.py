@@ -9,6 +9,7 @@ from .analytics_db import aggregate_behavior
 from .analytics_exposure import FORMULA_VERSION, normalize_event_count
 from .analytics_periods import parse_period
 from .monitor_db import get_connection
+from .tenant_scope import current_tenant_id, trusted_actor
 
 
 REPORT_SOURCES = {
@@ -53,17 +54,43 @@ def combine_sources(analytics, mode):
     }
 
 
+def report_definition(cursor, tenant_id):
+    sql = ("SELECT id,version_no,tenant_id FROM monitoramento.report_definitions "
+           "WHERE report_key='behavior_summary'")
+    scope = ' AND tenant_id=%s' if tenant_id else ''
+    order = ' ORDER BY version_no DESC LIMIT 1'
+    params = (tenant_id,) if tenant_id else ()
+    cursor.execute(sql + scope + order, params)
+    definition = cursor.fetchone()
+    if definition is None and tenant_id:
+        cursor.execute("""
+            INSERT INTO monitoramento.report_definitions
+                (tenant_id,report_key,version_no,title,metrics_json,formula_version,created_by)
+            VALUES (%s,'behavior_summary',1,'Resumo comportamental por fonte',%s,%s,'system')
+            ON DUPLICATE KEY UPDATE id=id
+        """, (tenant_id, json.dumps([
+            'event_count', 'distance_km', 'driving_hours', 'events_per_100_km',
+            'events_per_driving_hour', 'coverage',
+        ]), FORMULA_VERSION))
+        cursor.execute(sql + scope + order + ' FOR UPDATE', params)
+        definition = cursor.fetchone()
+    if not definition:
+        raise RuntimeError('Definição de relatório ausente')
+    return definition
+
+
 def generate_behavior_report(payload, connection=None):
     mode = str(payload.get('mode') or '').lower()
     if mode not in REPORT_SOURCES:
         raise ValueError('mode deve ser tracker, dirijabem ou unified')
-    actor = str(payload.get('actor_id') or '').strip()
+    tenant = current_tenant_id(required=False)
+    actor = trusted_actor()['id'] if tenant else str(payload.get('actor_id') or '').strip()
     if not actor:
         raise ValueError('actor_id é obrigatório')
     timezone_name = payload.get('timezone', 'America/Sao_Paulo')
     period = parse_period(payload.get('from'), payload.get('to'), timezone_name)
     filters = {'from': period.public()['from'], 'to': period.public()['to'], 'timezone': timezone_name, 'mode': mode}
-    hash_payload = {'filters': filters, 'actor_id': actor}
+    hash_payload = {'filters': filters, 'actor_id': actor, 'tenant_id': tenant}
     request_hash = hashlib.sha256(json.dumps(hash_payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     owns_connection = connection is None
     conn = connection or get_connection()
@@ -71,7 +98,9 @@ def generate_behavior_report(payload, connection=None):
     try:
         if owns_connection:
             conn.start_transaction()
-        cursor.execute("SELECT public_id,result_json FROM monitoramento.report_runs WHERE request_hash=%s", (request_hash,))
+        cursor.execute("SELECT public_id,result_json FROM monitoramento.report_runs WHERE request_hash=%s"
+                       + (' AND tenant_id=%s' if tenant else ''),
+                       (request_hash, tenant) if tenant else (request_hash,))
         existing = cursor.fetchone()
         if existing:
             result = json.loads(existing['result_json'])
@@ -79,10 +108,7 @@ def generate_behavior_report(payload, connection=None):
             return result
         analytics = aggregate_behavior(period, REPORT_SOURCES[mode], connection=conn)
         summary = combine_sources(analytics, mode)
-        cursor.execute("SELECT id,version_no FROM monitoramento.report_definitions WHERE report_key='behavior_summary' ORDER BY version_no DESC LIMIT 1")
-        definition = cursor.fetchone()
-        if not definition:
-            raise RuntimeError('Definição de relatório ausente')
+        definition = report_definition(cursor, tenant)
         generated_at = datetime.now(timezone.utc).isoformat()
         public_id = str(uuid4())
         public_result = {
@@ -97,11 +123,11 @@ def generate_behavior_report(payload, connection=None):
         }
         cursor.execute(
             """INSERT INTO monitoramento.report_runs(
-                 public_id,definition_id,request_hash,mode,filters_json,sources_json,
+                 tenant_id,public_id,definition_id,request_hash,mode,filters_json,sources_json,
                  result_json,status,row_count,generated_by
-               ) VALUES(%s,%s,%s,%s,%s,%s,%s,'completed',%s,%s)""",
+               ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'completed',%s,%s)""",
             (
-                public_id, definition['id'], request_hash, mode, json.dumps(filters),
+                definition['tenant_id'], public_id, definition['id'], request_hash, mode, json.dumps(filters),
                 json.dumps(list(REPORT_SOURCES[mode])), json.dumps(public_result),
                 len(summary['rows']), actor,
             ),

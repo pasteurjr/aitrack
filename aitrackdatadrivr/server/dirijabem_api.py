@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 import mysql.connector
 from dirijabem_simulator import get_replay_manager
 from .db_config import database_config
+from .tenant_access import source_id_visible
 from .tenant_scope import current_tenant_id
 
 # Create blueprint
@@ -19,6 +20,13 @@ LOGGER = logging.getLogger(__name__)
 def get_db_connection():
     """Get database connection"""
     return mysql.connector.connect(**database_config('dirijabem'))
+
+@dirijabem_bp.before_request
+def require_dirijabem_user_scope():
+    codusu = (request.view_args or {}).get('codusu')
+    if codusu is not None and not source_id_visible('dirijabem', codusu):
+        return jsonify({'code': 'DIRIJABEM_USER_NOT_FOUND'}), 404
+
 
 @dirijabem_bp.route('/users', methods=['GET'])
 def get_users():

@@ -1187,6 +1187,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-10 | Pós-auditoria 3/6 · Análise automática em simulação | Checkpoint `853701b` | Incidentes de comportamento e cerca enfileiram por empresa/alvo. Worker grava decisão e recibo de forma atômica. Três jobs no ciclo principal, um recibo exibido em Chromium, zero envios. Casos de revisão, fallback, controle humano e retomada aprovados. 595 testes backend, 100 App 2 e build aprovados. Evidência `docs/VALIDACAO_AGENTES_3_DE_6_2026-12-10.md`. Próxima 4/6: homologação de acessos e fluxos. |
 
+| 2026-12-11 | Pós-auditoria 4/6 · Homologação de acessos | Checkpoint `fd70a92` | MariaDB isolado com duas empresas e seis papéis. Frota, incidentes, agentes, monitores, cercas, notificações, relatórios e replay por empresa. Chromium validou foco no detalhe e volta do incidente e gravação de círculo e polígono por teclado. 600 backend e 100 App 2 aprovados. Migration 068 pendente no ambiente compartilhado. Evidência `docs/VALIDACAO_HOMOLOGACAO_4_DE_6_2026-12-11.md`. Próxima 5/6: R7 com operadores e supervisor. |
+
 ---
 
 ## Apêndice A — Endpoints

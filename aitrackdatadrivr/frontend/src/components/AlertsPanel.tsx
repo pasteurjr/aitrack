@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { incidentService, unifiedVehicleService } from '../services/apiService';
 import type {
   IncidentDetail,
@@ -8,6 +8,7 @@ import type {
   IncidentSummary,
 } from '../types/incident';
 import type { UnifiedVehicleDTO } from '../types/unifiedVehicle';
+import { useAuth } from './AuthGate';
 import AsyncDataState from './AsyncDataState';
 
 interface AlertsPanelProps {
@@ -138,6 +139,11 @@ const localOperatorId = () => {
 };
 
 const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncidentId }) => {
+  const auth = useAuth();
+  const canOperate = !auth || auth.permissions.includes('incident.operate');
+  const canClassify = !auth || auth.permissions.includes('incident.classify');
+  const panelRef = useRef<HTMLDivElement>(null);
+  const lastOpenedId = useRef<number | null>(null);
   const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
@@ -152,7 +158,7 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncid
   const [refreshToken, setRefreshToken] = useState(0);
   const [operatorId] = useState(localOperatorId);
   const [operatorName, setOperatorName] = useState(
-    () => window.localStorage.getItem('aitrack.operator.name') || '',
+    () => auth?.user.display_name || window.localStorage.getItem('aitrack.operator.name') || '',
   );
   const [comment, setComment] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
@@ -220,6 +226,19 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncid
     });
     return () => { active = false; };
   }, [selectedId, refreshToken]);
+
+  useEffect(() => {
+    if (selectedId !== null) {
+      lastOpenedId.current = selectedId;
+      panelRef.current?.querySelector<HTMLButtonElement>('[data-incident-back]')?.focus();
+    } else if (lastOpenedId.current !== null && !loading) {
+      const opener = panelRef.current?.querySelector<HTMLElement>(
+        `[data-open-incident="${lastOpenedId.current}"]`,
+      );
+      (opener || panelRef.current?.querySelector<HTMLElement>('#incident-queue-title'))?.focus();
+      lastOpenedId.current = null;
+    }
+  }, [selectedId, loading]);
 
   const stats = useMemo(() => ({
     total,
@@ -328,11 +347,11 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncid
   };
 
   return (
-    <div style={styles.panel}>
+    <div ref={panelRef} style={styles.panel}>
       {selectedId === null ? (
         <>
-          <QueueHeader stats={stats} onRefresh={retry} onReportFalseNegative={openFalseNegativeForm} />
-          {showFalseNegative && (
+          <QueueHeader stats={stats} onRefresh={retry} onReportFalseNegative={canClassify ? openFalseNegativeForm : undefined} />
+          {canClassify && showFalseNegative && (
             <FalseNegativeForm
               value={falseNegative}
               vehicles={vehicles}
@@ -380,6 +399,9 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncid
       ) : (
         <IncidentDetails
           incident={selectedIncident}
+          canOperate={canOperate}
+          canClassify={canClassify}
+          authenticated={Boolean(auth)}
           loading={detailLoading}
           error={detailError}
           onBack={() => setSelectedId(null)}
@@ -412,18 +434,20 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncid
 const QueueHeader: React.FC<{
   stats: { total: number; critical: number; breached: number; escalated: number };
   onRefresh: () => void;
-  onReportFalseNegative: () => void;
+  onReportFalseNegative?: () => void;
 }> = ({ stats, onRefresh, onReportFalseNegative }) => (
   <div style={styles.header}>
     <div style={styles.titleRow}>
       <div>
-        <h2 style={styles.title}>Fila de incidentes</h2>
+        <h2 id="incident-queue-title" tabIndex={-1} style={styles.title}>Fila de incidentes</h2>
         <span style={styles.subtitle}>Dados operacionais persistidos e auditáveis</span>
       </div>
       <div style={styles.actionRow}>
-        <button type="button" onClick={onReportFalseNegative} style={styles.warningButton}>
-          Registrar falso negativo
-        </button>
+        {onReportFalseNegative && (
+          <button type="button" onClick={onReportFalseNegative} style={styles.warningButton}>
+            Registrar falso negativo
+          </button>
+        )}
         <button type="button" onClick={onRefresh} style={styles.secondaryButton}>Atualizar</button>
       </div>
     </div>
@@ -607,7 +631,12 @@ const IncidentList: React.FC<{
       >
         <div style={styles.cardHeader}>
           <div>
-            <h3 style={styles.cardTitle}>{incident.title}</h3>
+            <h3 style={styles.cardTitle}>
+              <button type="button" data-open-incident={incident.id} style={styles.incidentTitleButton}
+                onClick={event => { event.stopPropagation(); onIncidentClick(incident.id); }}>
+                {incident.title}
+              </button>
+            </h3>
             <span style={styles.muted}>#{incident.id} · {SOURCE_LABELS[incident.primary_source]}</span>
           </div>
           <div style={styles.badges}>
@@ -644,6 +673,9 @@ const Badge: React.FC<{ label: string; color: string }> = ({ label, color }) => 
 
 const IncidentDetails: React.FC<{
   incident: IncidentDetail | null;
+  canOperate: boolean;
+  canClassify: boolean;
+  authenticated: boolean;
   loading: boolean;
   error: boolean;
   onBack: () => void;
@@ -668,7 +700,7 @@ const IncidentDetails: React.FC<{
   onResolve: () => void;
   onFalsePositive: () => void;
 }> = ({
-  incident, loading, error, onBack, onRetry, onVehicleSelect,
+  incident, canOperate, canClassify, authenticated, loading, error, onBack, onRetry, onVehicleSelect,
   operatorName, comment, actionBusy, actionError,
   onOperatorNameChange, onCommentChange, onAcknowledge, onAssume, onComment,
   catalog, resolutionCode, resolutionReason, resolutionNotes,
@@ -677,7 +709,7 @@ const IncidentDetails: React.FC<{
 }) => (
   <>
     <div style={styles.header}>
-      <button type="button" onClick={onBack} style={styles.secondaryButton}>← Voltar à fila</button>
+      <button type="button" data-incident-back onClick={onBack} style={styles.secondaryButton}>← Voltar à fila</button>
     </div>
     {loading && <AsyncDataState variant="loading" message="Carregando o incidente e sua timeline." />}
     {!loading && error && (
@@ -755,9 +787,9 @@ const IncidentDetails: React.FC<{
             <p style={styles.muted}>Exibindo somente as ações mais recentes.</p>
           )}
         </section>
-        <section style={{ ...styles.card, cursor: 'default' }}>
+        {canOperate && <section style={{ ...styles.card, cursor: 'default' }}>
           <h3 style={styles.cardTitle}>Ações do operador</h3>
-          <label style={styles.actionLabel}>
+          {authenticated ? <p style={styles.muted}>Operador: {operatorName}</p> : <label style={styles.actionLabel}>
             Seu nome
             <input
               aria-label="Seu nome"
@@ -767,10 +799,7 @@ const IncidentDetails: React.FC<{
               style={styles.actionInput}
               placeholder="Identificação para a auditoria"
             />
-          </label>
-          <span style={styles.muted}>
-            Identidade local para auditoria; ainda não equivale a autenticação de usuário.
-          </span>
+          </label>}
           <div style={styles.actionRow}>
             {incident.status === 'new' && (
               <button
@@ -813,8 +842,8 @@ const IncidentDetails: React.FC<{
           </button>
           {actionBusy && <span role="status" style={styles.muted}>Registrando ação…</span>}
           {actionError && <div role="alert" style={styles.actionError}>{actionError}</div>}
-        </section>
-        {['triage', 'in_progress', 'waiting_response', 'escalated'].includes(incident.status) && (
+        </section>}
+        {canClassify && ['triage', 'in_progress', 'waiting_response', 'escalated'].includes(incident.status) && (
           <section style={{ ...styles.card, cursor: 'default' }}>
             <h3 style={styles.cardTitle}>Encerrar análise da detecção</h3>
             <p style={styles.description}>
@@ -903,6 +932,7 @@ const styles: Record<string, React.CSSProperties> = {
   muted: { color: '#9ca3af', display: 'block', fontSize: '12px' },
   description: { color: '#d1d5db', fontSize: '13px', lineHeight: 1.5, margin: '10px 0' },
   cardFooter: { alignItems: 'center', borderTop: '1px solid #4b5563', color: '#9ca3af', display: 'flex', fontSize: '11px', justifyContent: 'space-between', paddingTop: '10px' },
+  incidentTitleButton: { background: 'none', border: 0, color: 'inherit', cursor: 'pointer', font: 'inherit', padding: 0, textAlign: 'left', textDecoration: 'underline' },
   vehicleButton: { background: 'none', border: 0, color: '#dbeafe', cursor: 'pointer', fontWeight: 700, padding: 0, textDecoration: 'underline' },
   secondaryButton: { backgroundColor: '#374151', border: 'none', borderRadius: '6px', color: '#f9fafb', cursor: 'pointer', fontSize: '12px', padding: '8px 12px' },
   detailsGrid: { display: 'grid', gap: '14px', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', margin: '16px 0' },

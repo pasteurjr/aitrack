@@ -5,9 +5,12 @@ from decimal import Decimal
 from typing import Dict, List
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .geofence_assignment_db import assignment_scope
 from .geofence_db import GEOFENCE_SELECT, _serialize as serialize_geofence
 from .geofence_engine import SYSTEM_TIMEZONE, schedule_is_active
 from .monitor_db import get_connection
+from .tenant_access import driver_scope, vehicle_scope
+from .tenant_scope import current_tenant_id
 
 
 ASSIGNMENT_STATE_SELECT = """
@@ -38,7 +41,7 @@ ASSIGNMENT_STATE_SELECT = """
  LEFT JOIN monitoramento.geofence_target_states s ON s.assignment_id = ga.id
  LEFT JOIN monitoramento.veiculos sv ON sv.id = s.vehicle_id
  LEFT JOIN monitoramento.motoristas sd ON sd.id = s.driver_id
-     WHERE ga.ativo = TRUE AND ga.geofence_id IN ({placeholders})
+     WHERE ga.ativo = TRUE AND ga.geofence_id IN ({placeholders}){scope}
      ORDER BY ga.priority, ga.id, s.subject_type, s.id
 """
 
@@ -150,23 +153,36 @@ def build_live_state(
 
 def get_live_state(limit: int = 200, now: datetime | None = None) -> List[Dict]:
     now = now or datetime.now()
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         cursor.execute(
             GEOFENCE_SELECT
-            + " WHERE g.status <> 'archived' ORDER BY g.status = 'active' DESC, g.nome, g.id"
+            + " WHERE g.status <> 'archived'"
+            + (" AND g.tenant_id=%s" if tenant else "")
+            + " ORDER BY g.status = 'active' DESC, g.nome, g.id"
             + ' LIMIT %s',
-            (limit,),
+            (tenant, limit) if tenant else (limit,),
         )
         geofences = cursor.fetchall()
         if not geofences:
             return []
         fence_ids = [row['id'] for row in geofences]
         placeholders = ','.join(['%s'] * len(fence_ids))
+        scope = ''
+        if tenant:
+            scope = f""" AND {assignment_scope('mg')} AND (
+                s.id IS NULL
+                OR (s.subject_type='vehicle' AND {vehicle_scope('s.vehicle_id', 'tracker')}
+                    AND s.last_source='tracker')
+                OR (s.subject_type='vehicle' AND {vehicle_scope('s.vehicle_id', 'dirijabem')}
+                    AND s.last_source='dirijabem')
+                OR (s.subject_type='driver' AND {driver_scope('s.driver_id')})
+            )"""
         cursor.execute(
-            ASSIGNMENT_STATE_SELECT.format(placeholders=placeholders),
-            tuple(fence_ids),
+            ASSIGNMENT_STATE_SELECT.format(placeholders=placeholders, scope=scope),
+            (*fence_ids, *((tenant,) * 7 if tenant else ())),
         )
         assignment_rows = cursor.fetchall()
         assignment_ids = sorted({row['assignment_id'] for row in assignment_rows})

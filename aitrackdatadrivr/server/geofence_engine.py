@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .incident_correlator import correlate_geofence_event
 from .monitor_db import get_connection
+from .tenant_access import driver_scope, source_tenant
 
 
 LOGGER = logging.getLogger(__name__)
@@ -233,68 +234,52 @@ def _as_datetime(value) -> datetime:
     return parsed
 
 
-def _resolve_subjects(cursor, source: str, identifiers: Dict, observed_at: datetime) -> Dict:
+def _resolve_subjects(cursor, source: str, identifiers: Dict, observed_at: datetime, tenant: int) -> Dict:
     vehicle_id = None
     driver_id = None
     if source == 'tracker':
-        values = []
-        clauses = []
-        if identifiers.get('device_id'):
-            clauses.append("(vi.tipo_identidade = 'device_id' AND vi.valor_externo = %s)")
-            values.append(str(identifiers['device_id']))
-        if identifiers.get('vehicle_id') is not None:
-            clauses.append("(vi.tipo_identidade = 'vehicle_id' AND vi.valor_externo = %s)")
-            values.append(str(identifiers['vehicle_id']))
-        if clauses:
+        cursor.execute("""
+            SELECT vi.vehicle_id FROM monitoramento.veiculo_identidades vi
+             WHERE vi.fonte_codigo='tracker' AND vi.tipo_identidade='device_id'
+               AND vi.valor_externo=%s AND vi.ativo=TRUE
+        """, (str(identifiers['device_id']),))
+        row = cursor.fetchone()
+        vehicle_id = row['vehicle_id'] if row else None
+        if vehicle_id:
             cursor.execute(f"""
-                SELECT vi.vehicle_id FROM monitoramento.veiculo_identidades vi
-                 WHERE vi.fonte_codigo = 'tracker' AND vi.ativo = TRUE
-                   AND ({' OR '.join(clauses)})
-                 ORDER BY vi.principal DESC, vi.id LIMIT 1
-            """, tuple(values))
+                SELECT vmv.driver_id FROM monitoramento.veiculo_motorista_vinculos vmv
+                 WHERE vmv.vehicle_id=%s AND vmv.valido_desde<=%s
+                   AND (vmv.valido_ate IS NULL OR vmv.valido_ate >= %s)
+                   AND {driver_scope('vmv.driver_id')}
+                 ORDER BY vmv.valido_desde DESC, vmv.id DESC LIMIT 1
+            """, (vehicle_id, observed_at, observed_at, tenant))
             row = cursor.fetchone()
-            vehicle_id = row['vehicle_id'] if row else None
+            driver_id = row['driver_id'] if row else None
     else:
         cursor.execute("""
             SELECT mi.driver_id FROM monitoramento.motorista_identidades mi
-             WHERE mi.fonte_codigo = 'dirijabem' AND mi.tipo_identidade = 'user_id'
-               AND mi.valor_externo = %s AND mi.ativo = TRUE
-             ORDER BY mi.id LIMIT 1
+             WHERE mi.fonte_codigo='dirijabem' AND mi.tipo_identidade='user_id'
+               AND mi.valor_externo=%s AND mi.ativo=TRUE
         """, (str(identifiers['user_id']),))
         row = cursor.fetchone()
         driver_id = row['driver_id'] if row else None
-        if identifiers.get('plate'):
+        if driver_id:
             cursor.execute("""
-                SELECT vi.vehicle_id FROM monitoramento.veiculo_identidades vi
-                 WHERE vi.fonte_codigo = 'dirijabem' AND vi.tipo_identidade = 'plate'
-                   AND vi.valor_externo = %s AND vi.ativo = TRUE
-                 ORDER BY vi.principal DESC, vi.id LIMIT 1
-            """, (str(identifiers['plate']),))
+                SELECT vmv.vehicle_id FROM monitoramento.veiculo_motorista_vinculos vmv
+                 WHERE vmv.driver_id=%s AND vmv.fonte_codigo='dirijabem' AND vmv.valido_desde<=%s
+                   AND (vmv.valido_ate IS NULL OR vmv.valido_ate >= %s)
+                 ORDER BY EXISTS (
+                     SELECT 1 FROM monitoramento.veiculo_identidades vi
+                      WHERE vi.vehicle_id=vmv.vehicle_id AND vi.fonte_codigo='dirijabem'
+                        AND vi.tipo_identidade='plate' AND vi.ativo=TRUE AND vi.valor_externo=%s
+                 ) DESC, vmv.valido_desde DESC, vmv.id DESC LIMIT 1
+            """, (driver_id, observed_at, observed_at, identifiers.get('plate')))
             row = cursor.fetchone()
             vehicle_id = row['vehicle_id'] if row else None
-
-    if vehicle_id and not driver_id:
-        cursor.execute("""
-            SELECT driver_id FROM monitoramento.veiculo_motorista_vinculos
-             WHERE vehicle_id = %s AND valido_desde <= %s
-               AND (valido_ate IS NULL OR valido_ate >= %s)
-             ORDER BY valido_desde DESC, id DESC LIMIT 1
-        """, (vehicle_id, observed_at, observed_at))
-        row = cursor.fetchone()
-        driver_id = row['driver_id'] if row else None
-    if driver_id and not vehicle_id:
-        cursor.execute("""
-            SELECT vehicle_id FROM monitoramento.veiculo_motorista_vinculos
-             WHERE driver_id = %s AND valido_desde <= %s
-               AND (valido_ate IS NULL OR valido_ate >= %s)
-             ORDER BY valido_desde DESC, id DESC LIMIT 1
-        """, (driver_id, observed_at, observed_at))
-        row = cursor.fetchone()
-        vehicle_id = row['vehicle_id'] if row else None
     return {'vehicle_id': vehicle_id, 'driver_id': driver_id}
 
 
-def _applicable_assignments(cursor, subjects: Dict, observed_at: datetime) -> List[Dict]:
+def _applicable_assignments(cursor, subjects: Dict, observed_at: datetime, tenant: int) -> List[Dict]:
     vehicle_id, driver_id = subjects['vehicle_id'], subjects['driver_id']
     if vehicle_id is None and driver_id is None:
         return []
@@ -303,7 +288,7 @@ def _applicable_assignments(cursor, subjects: Dict, observed_at: datetime) -> Li
                ga.driver_id, ga.group_id, ga.notify_on_entry, ga.notify_on_exit,
                ga.hysteresis_meters, ga.timezone_name, ga.dwell_threshold_seconds,
                ga.effective_from, ga.effective_to,
-               g.id AS geofence_id, g.regra,
+               g.id AS geofence_id, g.regra, g.tenant_id,
                gv.id AS geometry_version_id, gv.geometry_type, gv.radius_meters,
                ST_AsGeoJSON(gv.geometry) AS geometry_geojson,
                gm.vehicle_id AS group_vehicle_id, gm.driver_id AS group_driver_id,
@@ -320,7 +305,7 @@ def _applicable_assignments(cursor, subjects: Dict, observed_at: datetime) -> Li
             ON gm.group_id = ga.group_id AND gm.ativo = TRUE
      LEFT JOIN monitoramento.geofence_assignment_schedules gs
             ON gs.assignment_id = ga.id AND gs.ativo = TRUE
-         WHERE ga.ativo = TRUE AND g.status = 'active'
+         WHERE ga.ativo = TRUE AND g.status = 'active' AND g.tenant_id=%s
            AND (
              (ga.target_type = 'vehicle' AND ga.vehicle_id = %s)
              OR (ga.target_type = 'driver' AND ga.driver_id = %s)
@@ -329,7 +314,7 @@ def _applicable_assignments(cursor, subjects: Dict, observed_at: datetime) -> Li
              ))
            )
          ORDER BY ga.priority, ga.id
-    """, (vehicle_id, driver_id, vehicle_id, driver_id))
+    """, (tenant, vehicle_id, driver_id, vehicle_id, driver_id))
     assignments = []
     grouped = {}
     for row in cursor.fetchall():
@@ -697,9 +682,14 @@ def evaluate_position(
     cursor = conn.cursor(dictionary=True)
     try:
         conn.start_transaction()
-        if assignments is None:
-            subjects = _resolve_subjects(cursor, source, identifiers, reception_timestamp)
-            assignments = _applicable_assignments(cursor, subjects, reception_timestamp)
+        external_type = 'device_id' if source == 'tracker' else 'user_id'
+        tenant = source_tenant(cursor, source, identifiers.get(external_type))
+        if tenant is None:
+            conn.commit()
+            return []
+        if assignments is None or assignments[0]['tenant_id'] != tenant:
+            subjects = _resolve_subjects(cursor, source, identifiers, reception_timestamp, tenant)
+            assignments = _applicable_assignments(cursor, subjects, reception_timestamp, tenant)
             _remember_assignments(source, identifiers, assignments)
         if not assignments:
             conn.commit()

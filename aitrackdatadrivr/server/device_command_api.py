@@ -1,6 +1,7 @@
 """API de solicitação/listagem de comandos comprovados."""
 
 import logging
+from .tenant_access import canonical_vehicle_visible
 from flask import Blueprint, jsonify, request
 
 from . import device_command_db
@@ -9,6 +10,13 @@ from . import device_command_auth
 
 device_command_bp = Blueprint('device_commands', __name__, url_prefix='/api/vehicles')
 logger = logging.getLogger(__name__)
+
+
+@device_command_bp.before_request
+def require_vehicle_scope():
+    vehicle_id = (request.view_args or {}).get('vehicle_id')
+    if vehicle_id is not None and not canonical_vehicle_visible(vehicle_id, 'tracker'):
+        return jsonify({'code': 'VEHICLE_NOT_FOUND'}), 404
 
 
 @device_command_bp.route('/<int:vehicle_id>/commands', methods=['GET'])

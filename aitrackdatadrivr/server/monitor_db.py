@@ -8,6 +8,27 @@ from typing import List, Dict, Optional
 from datetime import datetime
 import json
 from .db_config import database_config
+from .tenant_access import binding_exists, driver_scope, vehicle_scope
+from .tenant_scope import current_tenant_id
+
+
+def _monitor_scope(column, tenant):
+    if tenant is None:
+        return ''
+    return f""" AND EXISTS (
+        SELECT 1 FROM monitoramento.monitores owner_monitor
+         WHERE owner_monitor.id={column} AND owner_monitor.tenant_id=%s
+    )"""
+
+
+def _target_scope(alias, tenant):
+    if tenant is None:
+        return ''
+    return f""" AND (
+        ({alias}.target_type='vehicle' AND {vehicle_scope(f'{alias}.vehicle_id', 'tracker')})
+         OR ({alias}.target_type='driver' AND {driver_scope(f'{alias}.driver_id')})
+    )"""
+
 
 def get_connection():
     """Get MySQL database connection"""
@@ -18,6 +39,7 @@ def get_connection():
 
 def get_all_monitors() -> List[Dict]:
     """Lista todos os monitores"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
@@ -27,8 +49,8 @@ def get_all_monitors() -> List[Dict]:
                (SELECT COUNT(*) FROM monitoramento.monitor_targets
                  WHERE monitor_id = monitoramento.monitores.id AND ativo = TRUE) as veiculos_monitorados
         FROM monitoramento.monitores
-        ORDER BY id
-    """)
+    """ + (' WHERE tenant_id=%s' if tenant else '') + ' ORDER BY id',
+                   (tenant,) if tenant else ())
 
     monitors = cursor.fetchall()
 
@@ -47,6 +69,7 @@ def get_all_monitors() -> List[Dict]:
 
 def get_monitor_by_id(monitor_id: int) -> Optional[Dict]:
     """Retorna um monitor por ID"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
@@ -57,7 +80,8 @@ def get_monitor_by_id(monitor_id: int) -> Optional[Dict]:
                  WHERE monitor_id = monitoramento.monitores.id AND ativo = TRUE) as veiculos_monitorados
         FROM monitoramento.monitores
         WHERE id = %s
-    """, (monitor_id,))
+    """ + (' AND tenant_id=%s' if tenant else ''),
+                   (monitor_id, tenant) if tenant else (monitor_id,))
 
     monitor = cursor.fetchone()
 
@@ -96,14 +120,15 @@ def get_active_monitors() -> List[Dict]:
 
 def create_monitor(data: Dict) -> int:
     """Cria novo monitor"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor()
 
-    cursor.execute("""
-        INSERT INTO monitoramento.monitores (nome, descricao, tipo_monitor, intervalo_analise, janela_contexto,
+    cursor.execute(f"""
+        INSERT INTO monitoramento.monitores ({"tenant_id, " if tenant else ""}nome, descricao, tipo_monitor, intervalo_analise, janela_contexto,
                              eventos_minimos, score_threshold, gera_alertas, ativo)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-    """, (
+        VALUES ({"%s, " if tenant else ""}%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """, ((tenant,) if tenant else ()) + (
         data.get('nome'),
         data.get('descricao'),
         data.get('tipo_monitor', 'safety'),
@@ -125,6 +150,7 @@ def create_monitor(data: Dict) -> int:
 
 def update_monitor(monitor_id: int, data: Dict) -> bool:
     """Atualiza monitor existente"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -167,6 +193,9 @@ def update_monitor(monitor_id: int, data: Dict) -> bool:
     values.append(monitor_id)
     sql = f"UPDATE monitoramento.monitores SET {', '.join(fields)} WHERE id = %s"
 
+    if tenant:
+        sql += ' AND tenant_id=%s'
+        values.append(tenant)
     cursor.execute(sql, values)
     success = cursor.rowcount > 0
     conn.commit()
@@ -185,10 +214,11 @@ def toggle_monitor(monitor_id: int, ativo: bool) -> bool:
 
 def get_monitor_vehicles(monitor_id: int) -> List[Dict]:
     """Lista veículos de um monitor com JOIN para pegar device_id"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
-    cursor.execute("""
+    cursor.execute(f"""
         SELECT mt.id, mt.monitor_id, mt.fonte_codigo AS tipo_veiculo,
                mt.legacy_veicod_tracker AS veicod_tracker,
                COALESCE(
@@ -220,8 +250,9 @@ def get_monitor_vehicles(monitor_id: int) -> List[Dict]:
      LEFT JOIN monitoramento.veiculos v ON v.id = mt.vehicle_id
      LEFT JOIN monitoramento.motoristas d ON d.id = mt.driver_id
          WHERE mt.monitor_id = %s AND mt.ativo = TRUE
+         {_monitor_scope('mt.monitor_id', tenant)}{_target_scope('mt', tenant)}
          ORDER BY device_id
-    """, (monitor_id,))
+    """, (monitor_id, tenant, tenant, tenant) if tenant else (monitor_id,))
 
     vehicles = cursor.fetchall()
 
@@ -241,11 +272,12 @@ def get_monitor_vehicles_unified(monitor_id: int) -> List[Dict]:
     Lista veículos de um monitor com dados UNIFICADOS (tracker + dirijabem)
     Retorna informações de ambas as fontes quando disponível
     """
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
     # Buscar veículos do monitor com JOIN na tabela unificada
-    cursor.execute("""
+    cursor.execute(f"""
         SELECT
             mt.id AS veiculomonitor_id,
             mt.monitor_id,
@@ -271,8 +303,9 @@ def get_monitor_vehicles_unified(monitor_id: int) -> List[Dict]:
      LEFT JOIN monitoramento.veiculos v ON v.id = mt.vehicle_id
      LEFT JOIN monitoramento.motoristas d ON d.id = mt.driver_id
          WHERE mt.monitor_id = %s AND mt.ativo = TRUE
+         {_monitor_scope('mt.monitor_id', tenant)}{_target_scope('mt', tenant)}
          ORDER BY v.placa, d.nome
-    """, (monitor_id,))
+    """, (monitor_id, tenant, tenant, tenant) if tenant else (monitor_id,))
 
     vehicles = cursor.fetchall()
     cursor.close()
@@ -293,23 +326,35 @@ def get_all_unified_vehicles() -> List[Dict]:
 
 def add_vehicle_to_monitor(monitor_id: int, veicod: int, device_id: str) -> int:
     """Adiciona veículo ao monitor"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
-    cursor.execute("""
-        SELECT vehicle_id
-          FROM monitoramento.veiculo_identidades
-         WHERE fonte_codigo = 'tracker' AND ativo = TRUE
-           AND ((tipo_identidade = 'device_id' AND valor_externo = %s)
-             OR (tipo_identidade = 'vehicle_id' AND valor_externo = %s))
-         ORDER BY tipo_identidade = 'device_id' DESC
-         LIMIT 1
-    """, (device_id, str(veicod)))
+    if tenant:
+        cursor.execute(f"""
+            SELECT vi.vehicle_id FROM monitoramento.veiculo_identidades vi
+              JOIN tracker.veiculos legacy ON legacy.VEI_DEVICE_ID=vi.valor_externo
+             WHERE vi.fonte_codigo='tracker' AND vi.tipo_identidade='device_id'
+               AND vi.ativo=TRUE AND vi.valor_externo=%s AND legacy.VEICOD=%s
+               AND {binding_exists('tracker', 'device_id', 'vi.valor_externo')}
+               AND EXISTS (SELECT 1 FROM monitoramento.monitores m WHERE m.id=%s AND m.tenant_id=%s)
+             LIMIT 1
+        """, (device_id, veicod, tenant, monitor_id, tenant))
+    else:
+        cursor.execute("""
+            SELECT vehicle_id
+              FROM monitoramento.veiculo_identidades
+             WHERE fonte_codigo = 'tracker' AND ativo = TRUE
+               AND ((tipo_identidade = 'device_id' AND valor_externo = %s)
+                 OR (tipo_identidade = 'vehicle_id' AND valor_externo = %s))
+             ORDER BY tipo_identidade = 'device_id' DESC
+             LIMIT 1
+        """, (device_id, str(veicod)))
     identity = cursor.fetchone()
     if not identity:
         cursor.close()
         conn.close()
-        raise ValueError('Veículo canônico Tracker não encontrado')
+        raise LookupError('Veículo canônico Tracker não encontrado')
     cursor.execute("""
         INSERT INTO monitoramento.monitor_targets
             (monitor_id, target_type, vehicle_id, fonte_codigo,
@@ -330,12 +375,14 @@ def add_vehicle_to_monitor(monitor_id: int, veicod: int, device_id: str) -> int:
 
 def remove_vehicle_from_monitor(veiculomonitor_id: int) -> bool:
     """Remove veículo do monitor (soft delete)"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor()
 
     cursor.execute("""
         UPDATE monitoramento.monitor_targets SET ativo = FALSE WHERE id = %s
-    """, (veiculomonitor_id,))
+    """ + _monitor_scope("monitoramento.monitor_targets.monitor_id", tenant),
+                   (veiculomonitor_id, tenant) if tenant else (veiculomonitor_id,))
 
     success = cursor.rowcount > 0
     conn.commit()
@@ -382,10 +429,11 @@ def save_analysis(monitor_id: int, veiculomonitor_id: int, data: Dict) -> int:
 
 def get_monitor_analyses(monitor_id: int, limit: int = 50) -> List[Dict]:
     """Lista análises de um monitor"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
-    cursor.execute("""
+    cursor.execute(f"""
         SELECT ma.*, ma.monitor_target_id AS veiculomonitor_id,
                COALESCE(mt.legacy_device_id,
                  (SELECT vi.valor_externo FROM monitoramento.veiculo_identidades vi
@@ -396,9 +444,10 @@ def get_monitor_analyses(monitor_id: int, limit: int = 50) -> List[Dict]:
         FROM monitoramento.monitor_analises ma
         JOIN monitoramento.monitor_targets mt ON ma.monitor_target_id = mt.id
         WHERE ma.monitor_id = %s
+        {_monitor_scope('ma.monitor_id', tenant)}{_target_scope('mt', tenant)}
         ORDER BY ma.analisado_em DESC
         LIMIT %s
-    """, (monitor_id, limit))
+    """, (monitor_id, tenant, tenant, tenant, limit) if tenant else (monitor_id, limit))
 
     analyses = cursor.fetchall()
 
@@ -454,11 +503,13 @@ def create_alert(data: Dict) -> int:
 
 def get_alerts(filters: Dict = None) -> List[Dict]:
     """Lista alertas com filtros opcionais"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
     sql = "SELECT ma.*, ma.monitor_target_id AS veiculomonitor_id FROM monitoramento.monitor_alertas ma WHERE 1=1"
-    params = []
+    sql += _monitor_scope("ma.monitor_id", tenant)
+    params = [tenant] if tenant else []
 
     if filters:
         if 'status' in filters:
@@ -491,13 +542,14 @@ def get_alerts(filters: Dict = None) -> List[Dict]:
 
 def get_alert_by_id(alert_id: int) -> Optional[Dict]:
     """Retorna alerta por ID"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
     cursor.execute(
         "SELECT ma.*, ma.monitor_target_id AS veiculomonitor_id "
-        "FROM monitoramento.monitor_alertas ma WHERE id = %s",
-        (alert_id,),
+        "FROM monitoramento.monitor_alertas ma WHERE id = %s" + _monitor_scope("ma.monitor_id", tenant),
+        (alert_id, tenant) if tenant else (alert_id,),
     )
     alert = cursor.fetchone()
 
@@ -515,6 +567,7 @@ def get_alert_by_id(alert_id: int) -> Optional[Dict]:
 
 def acknowledge_alert(alert_id: int, reconhecido_por: str) -> bool:
     """Marca alerta como reconhecido"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -522,7 +575,8 @@ def acknowledge_alert(alert_id: int, reconhecido_por: str) -> bool:
         UPDATE monitoramento.monitor_alertas
         SET status = 'acknowledged', reconhecido_em = NOW(), reconhecido_por = %s
         WHERE id = %s
-    """, (reconhecido_por, alert_id))
+    """ + _monitor_scope("monitoramento.monitor_alertas.monitor_id", tenant),
+                   (reconhecido_por, alert_id, tenant) if tenant else (reconhecido_por, alert_id))
 
     success = cursor.rowcount > 0
     conn.commit()
@@ -534,12 +588,14 @@ def acknowledge_alert(alert_id: int, reconhecido_por: str) -> bool:
 
 def resolve_alert(alert_id: int) -> bool:
     """Marca alerta como resolvido"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor()
 
     cursor.execute("""
         UPDATE monitoramento.monitor_alertas SET status = 'resolved' WHERE id = %s
-    """, (alert_id,))
+    """ + _monitor_scope("monitoramento.monitor_alertas.monitor_id", tenant),
+                   (alert_id, tenant) if tenant else (alert_id,))
 
     success = cursor.rowcount > 0
     conn.commit()
@@ -551,12 +607,14 @@ def resolve_alert(alert_id: int) -> bool:
 
 def dismiss_alert(alert_id: int) -> bool:
     """Marca alerta como descartado"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor()
 
     cursor.execute("""
         UPDATE monitoramento.monitor_alertas SET status = 'dismissed' WHERE id = %s
-    """, (alert_id,))
+    """ + _monitor_scope("monitoramento.monitor_alertas.monitor_id", tenant),
+                   (alert_id, tenant) if tenant else (alert_id,))
 
     success = cursor.rowcount > 0
     conn.commit()
@@ -570,6 +628,7 @@ def dismiss_alert(alert_id: int) -> bool:
 
 def get_alert_stats() -> Dict:
     """Retorna estatísticas de alertas"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
@@ -584,8 +643,8 @@ def get_alert_stats() -> Dict:
             SUM(CASE WHEN severidade = 'high' THEN 1 ELSE 0 END) as high,
             SUM(CASE WHEN severidade = 'medium' THEN 1 ELSE 0 END) as medium,
             SUM(CASE WHEN severidade = 'low' THEN 1 ELSE 0 END) as low
-        FROM monitoramento.monitor_alertas
-    """)
+        FROM monitoramento.monitor_alertas ma WHERE 1=1
+    """ + _monitor_scope("ma.monitor_id", tenant), (tenant,) if tenant else ())
 
     stats = cursor.fetchone()
     cursor.close()
@@ -596,18 +655,19 @@ def get_alert_stats() -> Dict:
 
 def get_monitor_stats() -> Dict:
     """Retorna estatísticas gerais dos monitores"""
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
-    cursor.execute("""
+    cursor.execute(f"""
         SELECT
             COUNT(*) as total_monitores,
             SUM(CASE WHEN ativo = TRUE THEN 1 ELSE 0 END) as ativos,
-            (SELECT COUNT(*) FROM monitoramento.monitor_targets WHERE ativo = TRUE) as total_veiculos,
-            (SELECT COUNT(*) FROM monitoramento.monitor_analises) as total_analises,
-            (SELECT COUNT(*) FROM monitoramento.monitor_alertas WHERE status = 'pending') as alertas_pendentes
+            (SELECT COUNT(*) FROM monitoramento.monitor_targets mt WHERE ativo = TRUE{_monitor_scope('mt.monitor_id', tenant)}{_target_scope('mt', tenant)}) as total_veiculos,
+            (SELECT COUNT(*) FROM monitoramento.monitor_analises ma WHERE 1=1{_monitor_scope('ma.monitor_id', tenant)}) as total_analises,
+            (SELECT COUNT(*) FROM monitoramento.monitor_alertas ma WHERE status = 'pending'{_monitor_scope('ma.monitor_id', tenant)}) as alertas_pendentes
         FROM monitoramento.monitores
-    """)
+    """ + (' WHERE tenant_id=%s' if tenant else ''), (tenant,) * 6 if tenant else ())
 
     stats = cursor.fetchone()
     cursor.close()

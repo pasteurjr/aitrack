@@ -4,6 +4,7 @@ import json
 from decimal import Decimal
 
 from .monitor_db import get_connection
+from .tenant_scope import current_tenant_id
 from .trip_replay import merge_timeline, serialize_event
 
 
@@ -18,6 +19,7 @@ def get_trip_replay(execution_public_id, position_limit=MAX_POSITIONS, connectio
     if not isinstance(position_limit, int) or not 1 <= position_limit <= MAX_POSITIONS:
         raise ValueError(f'position_limit deve estar entre 1 e {MAX_POSITIONS}')
 
+    tenant = current_tenant_id(required=False)
     owns_connection = connection is None
     conn = connection or get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -28,8 +30,9 @@ def get_trip_replay(execution_public_id, position_limit=MAX_POSITIONS, connectio
                       v.geometry_json, v.corridor_meters, v.version_no
                  FROM monitoramento.route_executions e
                  JOIN monitoramento.route_versions v ON v.id=e.route_version_id
-                WHERE e.public_id=%s""",
-            (execution_public_id,),
+                 JOIN monitoramento.routes r ON r.id=v.route_id
+                WHERE e.public_id=%s AND (%s IS NULL OR r.tenant_id=%s)""",
+            (execution_public_id, tenant, tenant),
         )
         execution = cursor.fetchone()
         if not execution:

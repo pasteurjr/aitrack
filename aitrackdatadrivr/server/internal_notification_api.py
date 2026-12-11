@@ -14,6 +14,7 @@ def get_all():
 @notification_bp.post('')
 def create():
     try:return jsonify(create_notification(request.get_json(silent=True) or {})),201
+    except LookupError as exc:return jsonify({'code':'INCIDENT_NOT_FOUND','error':str(exc)}),404
     except ValueError as exc:return jsonify({'code':'INVALID_NOTIFICATION','error':str(exc)}),400
     except Exception:
         logger.exception('Falha criando notificação');return jsonify({'code':'NOTIFICATION_CREATE_FAILED'}),500

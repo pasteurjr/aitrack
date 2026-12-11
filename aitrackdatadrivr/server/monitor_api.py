@@ -9,6 +9,8 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify
 from . import monitor_db
 from .behavioral_engine import get_recent_events, get_vehicle_score
+from .tenant_access import binding_exists, tracker_devices_for_request
+from .tenant_scope import current_tenant_id
 
 monitor_bp = Blueprint('monitor', __name__)
 logger = logging.getLogger(__name__)
@@ -136,6 +138,8 @@ def add_vehicle_to_monitor(monitor_id):
 
         veiculomonitor_id = monitor_db.add_vehicle_to_monitor(monitor_id, veicod, device_id)
         return jsonify({'id': veiculomonitor_id, 'success': True}), 201
+    except LookupError:
+        return jsonify({'code': 'MONITOR_TARGET_NOT_FOUND'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -286,7 +290,8 @@ def get_events_catalog():
 def get_events_stats():
     """Retorna estatísticas de eventos"""
     try:
-        events = get_recent_events(limit=1000)
+        scope = tracker_devices_for_request()
+        events = get_recent_events(limit=1000, device_ids=scope) if scope is not None else get_recent_events(limit=1000)
         today = datetime.now().date()
         today_events = [
             event for event in events
@@ -328,7 +333,7 @@ def get_events_stats():
 def get_events():
     """Lista eventos do banco com filtros"""
     try:
-        limit = request.args.get('limit', 100, type=int)
+        limit = max(1, min(500, request.args.get('limit', 100, type=int)))
         device_id = request.args.get('device_id')
         categoria = request.args.get('categoria')
 
@@ -346,6 +351,13 @@ def get_events():
         """
 
         params = []
+        tenant = current_tenant_id(required=False)
+        if tenant:
+            sql += (
+                " AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(e.dados_adicionais, '$.source')), 'tracker')='tracker'"
+                f" AND {binding_exists('tracker', 'device_id', 'e.device_id')}"
+            )
+            params.append(tenant)
 
         if device_id:
             sql += " AND e.device_id = %s"

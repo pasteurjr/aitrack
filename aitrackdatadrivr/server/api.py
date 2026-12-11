@@ -5,6 +5,8 @@ import mysql.connector
 import datetime
 from .env_loader import load_dotenv
 from .db_config import database_config
+from .tenant_access import binding_exists, source_id_visible, tracker_devices_for_request
+from .tenant_scope import current_tenant_id
 
 # carrega .env (config/.env ou .env)
 load_dotenv()
@@ -30,7 +32,9 @@ def get_latest_positions():
     try:
         with mysql.connector.connect(**DB_CONFIG) as conn:
             with conn.cursor(dictionary=True) as cursor:
-                query = """
+                tenant = current_tenant_id(required=False)
+                ownership = f" AND {binding_exists('tracker', 'device_id', 'v.VEI_DEVICE_ID')}" if tenant else ''
+                query = f"""
                     SELECT
                         v.VEICOD,
                         v.VEIPLACA,
@@ -49,11 +53,11 @@ def get_latest_positions():
                     JOIN
                         veiculos v ON l.FK_VEICOD = v.VEICOD
                     WHERE
-                        l.DATAHORA >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
+                        l.DATAHORA >= DATE_SUB(NOW(), INTERVAL 10 MINUTE){ownership}
                     ORDER BY
                         v.VEICOD ASC;
                 """
-                cursor.execute(query)
+                cursor.execute(query, (tenant,) if tenant else ())
                 positions = cursor.fetchall()
                 return jsonify(format_results(positions))
     except mysql.connector.Error as err:
@@ -63,12 +67,24 @@ def get_latest_positions():
 def test_route():
     return jsonify({"message": "A rota de teste funcionou!"})
 
+def _tracker_position_visible(cursor, vehicle_id):
+    tenant = current_tenant_id(required=False)
+    if tenant is None:
+        return True
+    cursor.execute(f"""SELECT 1 FROM tracker.veiculos v WHERE v.VEICOD=%s
+                        AND {binding_exists('tracker', 'device_id', 'v.VEI_DEVICE_ID')}""",
+                   (vehicle_id, tenant))
+    return cursor.fetchone() is not None
+
+
 @app.route('/api/positions/history/<int:vehicle_id>', methods=['GET'])
 def get_position_history(vehicle_id):
     """Busca todo o histórico de posições para um veículo específico."""
     try:
         with mysql.connector.connect(**DB_CONFIG) as conn:
             with conn.cursor(dictionary=True) as cursor:
+                if not _tracker_position_visible(cursor, vehicle_id):
+                    return jsonify({'code': 'VEHICLE_NOT_FOUND'}), 404
                 # Suporte a limite opcional de pontos mais recentes (default 100)
                 try:
                     limit = int(request.args.get('limit', '100'))
@@ -104,6 +120,8 @@ def get_latest_for_vehicle(vehicle_id):
     try:
         with mysql.connector.connect(**DB_CONFIG) as conn:
             with conn.cursor(dictionary=True) as cursor:
+                if not _tracker_position_visible(cursor, vehicle_id):
+                    return jsonify({'code': 'VEHICLE_NOT_FOUND'}), 404
                 query = """
                     SELECT 
                         ST_Y(LOCLATLONG) as latitude, 
@@ -135,6 +153,8 @@ def get_position_updates(vehicle_id):
     try:
         with mysql.connector.connect(**DB_CONFIG) as conn:
             with conn.cursor(dictionary=True) as cursor:
+                if not _tracker_position_visible(cursor, vehicle_id):
+                    return jsonify({'code': 'VEHICLE_NOT_FOUND'}), 404
                 query = """
                     SELECT 
                         ST_Y(LOCLATLONG) as latitude, 
@@ -270,7 +290,7 @@ def get_fleet_scores():
     }
     """
     try:
-        scores = behavioral_engine.get_all_scores()
+        scores = behavioral_engine.get_all_scores(tracker_devices_for_request())
         return jsonify(scores)
     except Exception as e:
         return jsonify({"erro": f"Erro ao buscar scores: {e}"}), 500
@@ -304,7 +324,8 @@ def get_fleet_events():
         limit = int(request.args.get('limit', 50))
         device_id = request.args.get('device_id')
 
-        events = behavioral_engine.get_recent_events(limit=limit, device_id=device_id)
+        events = behavioral_engine.get_recent_events(limit=max(1, min(limit, 1000)), device_id=device_id,
+                                                    device_ids=tracker_devices_for_request())
         return jsonify(events)
     except Exception as e:
         return jsonify({"erro": f"Erro ao buscar eventos: {e}"}), 500
@@ -331,7 +352,7 @@ def get_fleet_stats():
     }
     """
     try:
-        stats = behavioral_engine.get_fleet_stats()
+        stats = behavioral_engine.get_fleet_stats(device_ids=tracker_devices_for_request())
         return jsonify(stats)
     except Exception as e:
         return jsonify({"erro": f"Erro ao buscar estatísticas: {e}"}), 500
@@ -349,6 +370,8 @@ def get_vehicle_score(device_id):
     }
     """
     try:
+        if not source_id_visible('tracker', device_id):
+            return jsonify({'code': 'VEHICLE_NOT_FOUND'}), 404
         score = behavioral_engine.get_vehicle_score(device_id)
         return jsonify({
             "device_id": device_id,

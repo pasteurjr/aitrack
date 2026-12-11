@@ -664,14 +664,17 @@ def get_vehicle_score(device_id: str) -> float:
     return score
 
 
-def get_all_scores() -> Dict[str, float]:
+def get_all_scores(device_ids=None) -> Dict[str, float]:
     """Retorna todos os scores"""
-    for device_id in list(vehicle_scores):
+    scoped = list(vehicle_scores) if device_ids is None else [
+        device_id for device_id in vehicle_scores.copy() if device_id in device_ids
+    ]
+    for device_id in scoped:
         vehicle_scores[device_id] = calculate_vehicle_score(device_id)
-    return vehicle_scores.copy()
+    return {device_id: vehicle_scores[device_id] for device_id in scoped}
 
 
-def get_recent_events(limit: int = 50, device_id: Optional[str] = None) -> List[Dict]:
+def get_recent_events(limit: int = 50, device_id: Optional[str] = None, device_ids=None) -> List[Dict]:
     """
     Retorna eventos recentes
 
@@ -681,15 +684,18 @@ def get_recent_events(limit: int = 50, device_id: Optional[str] = None) -> List[
     """
     events = list(vehicle_events)
 
-    if device_id:
-        events = [e for e in events if e['device_id'] == device_id]
+    if device_id or device_ids is not None:
+        events = [
+            e for e in events if (not device_id or e['device_id'] == device_id)
+            and (device_ids is None or e['device_id'] in device_ids)
+        ]
 
     # Retorna os mais recentes primeiro
     episodes = _dedupe_episode_events(events)
     return list(reversed(episodes[-limit:]))
 
 
-def get_fleet_stats(now: Optional[datetime] = None) -> Dict:
+def get_fleet_stats(now: Optional[datetime] = None, device_ids=None) -> Dict:
     """
     Calcula estatísticas da frota
 
@@ -702,7 +708,8 @@ def get_fleet_stats(now: Optional[datetime] = None) -> Dict:
             'bottom3': [...]
         }
     """
-    if not vehicle_scores:
+    scores = list(get_all_scores(device_ids).items())
+    if not scores:
         return {
             'fleet_avg': 0,
             'total_vehicles': 0,
@@ -711,7 +718,6 @@ def get_fleet_stats(now: Optional[datetime] = None) -> Dict:
             'bottom3': []
         }
 
-    scores = list(get_all_scores().items())
     fleet_avg = sum(s for _, s in scores) / len(scores)
 
     # Ordena por score
@@ -731,14 +737,15 @@ def get_fleet_stats(now: Optional[datetime] = None) -> Dict:
     episodes_today = _dedupe_episode_events(
         event for event in vehicle_events
         if (
-            (event_seconds := _timestamp_seconds(event.get('timestamp'))) is not None
+            (device_ids is None or event.get('device_id') in device_ids)
+            and (event_seconds := _timestamp_seconds(event.get('timestamp'))) is not None
             and datetime.fromtimestamp(event_seconds).date() == reference_date
         )
     )
 
     return {
         'fleet_avg': round(fleet_avg, 1),
-        'total_vehicles': len(vehicle_scores),
+        'total_vehicles': len(scores),
         'events_today': len(episodes_today),
         'top3': top3,
         'bottom3': bottom3

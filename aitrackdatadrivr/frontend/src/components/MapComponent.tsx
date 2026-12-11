@@ -7,6 +7,7 @@ import { dirijabemService, fleetService, positionService, trackerService } from 
 import { behavioralEventId } from '../types/behavioralEvent';
 import type { BehavioralEvent } from '../types/behavioralEvent';
 import GeofenceDesigner from './GeofenceDesigner';
+import { useAuth } from './AuthGate';
 import GeofenceLiveLayer from './GeofenceLiveLayer';
 import { MAP_TILE_ATTRIBUTION, MAP_TILE_URL } from '../config/map';
 
@@ -111,6 +112,8 @@ const MapComponent: React.FC<MapComponentProps> = ({
     onClearEventHighlight,
     onClearFilter
 }) => {
+    const auth = useAuth();
+    const canManageGeofences = !auth || auth.permissions.includes('geofence.manage');
     const [vehicles, setVehicles] = useState<Vehicle[]>([]);
     const [events, setEvents] = useState<BehavioralEvent[]>([]);
     const [trail, setTrail] = useState<TrailPoint[]>([]);
@@ -497,7 +500,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
                 />
 
                 <GeofenceLiveLayer />
-                <GeofenceDesigner showExisting={false} />
+                {canManageGeofences && <GeofenceDesigner showExisting={false} />}
 
                 {/* MapViewUpdater DESABILITADO quando tem evento destacado */}
                 {!highlightedEvent && <MapViewUpdater points={trail} />}

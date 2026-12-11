@@ -7,6 +7,7 @@ from typing import Dict, Optional
 
 from .agent_dispatch import enqueue_incident_analysis
 from .incident_sla import SLA_SECONDS, deadline_for
+from .tenant_access import source_tenant
 
 
 VALID_SOURCES = {'tracker', 'dirijabem'}
@@ -90,24 +91,6 @@ def _find_vehicles(cursor, event: Dict, source: str) -> list[Dict]:
     return cursor.fetchall()
 
 
-def _behavior_tenant(cursor, source: str, vehicle: Dict) -> Optional[int]:
-    identity_type, identity = (
-        ('device_id', vehicle['device_id']) if source == 'tracker'
-        else ('user_id', str(vehicle['codusu']))
-    )
-    cursor.execute("""
-        SELECT binding.tenant_id
-          FROM monitoramento.tenant_source_bindings binding
-          JOIN monitoramento.tenants tenant ON tenant.id = binding.tenant_id
-         WHERE binding.source_code = %s AND binding.external_type = %s
-           AND binding.external_value = %s AND binding.status = 'active'
-           AND tenant.status = 'active'
-         LOCK IN SHARE MODE
-    """, (source, identity_type, identity))
-    row = cursor.fetchone()
-    return row['tenant_id'] if row else None
-
-
 def _geofence_tenant(cursor, event: Dict) -> Optional[int]:
     # Uma atribuição arquivada ainda pode ter eventos válidos aguardando retry.
     cursor.execute("""
@@ -154,7 +137,8 @@ def correlate_episode(
     if len(vehicles) != 1:
         return {'status': 'ignored', 'reason': 'vehicle_identity_ambiguous'}
     vehicle = vehicles[0]
-    tenant_id = _behavior_tenant(cursor, source, vehicle)
+    external_id = vehicle['device_id'] if source == 'tracker' else vehicle['codusu']
+    tenant_id = source_tenant(cursor, source, external_id)
     if tenant_id is None:
         return {'status': 'ignored', 'reason': 'source_tenant_not_found'}
 

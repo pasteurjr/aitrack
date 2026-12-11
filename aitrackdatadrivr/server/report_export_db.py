@@ -6,22 +6,29 @@ from uuid import uuid4
 
 from .monitor_db import get_connection
 from .report_export import FORMATS, next_schedule_run, serialize_report
-from .report_service import generate_behavior_report
+from .report_service import generate_behavior_report, report_definition
+from .tenant_scope import current_tenant_id, trusted_actor
 
 
 def create_manual_export(payload, connection=None):
-    actor = str(payload.get('actor_id') or '').strip()
+    tenant = current_tenant_id(required=False)
+    actor = trusted_actor()['id'] if tenant else str(payload.get('actor_id') or '').strip()
     key = str(payload.get('idempotency_key') or '').strip()
     export_format = str(payload.get('format') or '').lower()
     if not actor or not key or export_format not in FORMATS:
         raise ValueError('actor_id, idempotency_key e format csv/json são obrigatórios')
+    if tenant:
+        key = 'tenant-export:' + hashlib.sha256(f'{tenant}:{key}'.encode()).hexdigest()
     owns = connection is None
     conn = connection or get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         if owns:
             conn.start_transaction()
-        cursor.execute('SELECT * FROM monitoramento.report_export_jobs WHERE idempotency_key=%s', (key,))
+        cursor.execute('SELECT j.* FROM monitoramento.report_export_jobs j '
+                       'JOIN monitoramento.report_runs r ON r.id=j.report_run_id WHERE j.idempotency_key=%s'
+                       + (' AND r.tenant_id=%s' if tenant else ''),
+                       (key, tenant) if tenant else (key,))
         existing = cursor.fetchone()
         report = generate_behavior_report(payload, connection=conn)
         artifact, row_count = serialize_report(report, export_format)
@@ -40,7 +47,7 @@ def create_manual_export(payload, connection=None):
                  artifact_ref,artifact_sha256,artifact_size_bytes,row_count,created_by
                ) VALUES(%s,%s,%s,'completed',%s,%s,%s,%s,%s,%s,%s)""",
             (public_id, report_run['id'], export_format, key,
-             json.dumps({'scope': 'internal_download', 'auth_status': 'pending_ui_8_1'}),
+             json.dumps({'scope': 'internal_download', 'tenant_id': tenant}),
              artifact_ref, digest, len(artifact), row_count, actor),
         )
         job_id = cursor.lastrowid
@@ -81,7 +88,8 @@ def _result(row, artifact, replay):
 
 
 def create_blocked_schedule(payload, connection=None):
-    actor = str(payload.get('actor_id') or '').strip()
+    tenant = current_tenant_id(required=False)
+    actor = trusted_actor()['id'] if tenant else str(payload.get('actor_id') or '').strip()
     mode = str(payload.get('mode') or '').lower()
     export_format = str(payload.get('format') or '').lower()
     timezone_name = str(payload.get('timezone') or '')
@@ -96,8 +104,7 @@ def create_blocked_schedule(payload, connection=None):
     try:
         if owns:
             conn.start_transaction()
-        cursor.execute("SELECT id FROM monitoramento.report_definitions WHERE report_key='behavior_summary' ORDER BY version_no DESC LIMIT 1")
-        definition = cursor.fetchone()
+        definition = report_definition(cursor, tenant)
         public_id = str(uuid4())
         cursor.execute(
             """INSERT INTO monitoramento.report_export_schedules(

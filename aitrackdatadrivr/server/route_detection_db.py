@@ -2,6 +2,7 @@
 from datetime import datetime
 import json
 from .monitor_db import get_connection
+from .tenant_access import source_tenant
 from .route_detector import distance_to_route_m,evolve_route_state,is_planned_stop
 
 def evaluate_execution_position(execution_id,longitude,latitude,speed_kmh,observed_at,accuracy_m,source,external_position_id,connection=None):
@@ -52,9 +53,20 @@ def evaluate_execution_position(execution_id,longitude,latitude,speed_kmh,observ
 def evaluate_tracker_position(device_id,legacy_vehicle_id,**position):
     conn=get_connection();cursor=conn.cursor(dictionary=True)
     try:
-        cursor.execute("""SELECT vi.vehicle_id FROM monitoramento.veiculo_identidades vi WHERE vi.fonte_codigo='tracker' AND vi.ativo=TRUE AND ((vi.tipo_identidade='device_id' AND vi.valor_externo=%s) OR (vi.tipo_identidade='vehicle_id' AND vi.valor_externo=%s)) ORDER BY vi.principal DESC LIMIT 1""",(str(device_id or ''),str(legacy_vehicle_id)))
-        identity=cursor.fetchone()
-        if not identity:return []
-        cursor.execute("""SELECT e.id FROM monitoramento.route_executions e JOIN monitoramento.route_assignments a ON a.id=e.assignment_id WHERE e.status='active' AND a.vehicle_id=%s""",(identity['vehicle_id'],));executions=cursor.fetchall()
+        tenant = source_tenant(cursor, 'tracker', device_id)
+        if tenant is None:
+            return []
+        cursor.execute("""
+            SELECT e.id FROM monitoramento.route_executions e
+            JOIN monitoramento.route_assignments a ON a.id=e.assignment_id
+            JOIN monitoramento.route_versions v ON v.id=e.route_version_id
+            JOIN monitoramento.routes r ON r.id=v.route_id
+            JOIN monitoramento.veiculo_identidades vi ON vi.vehicle_id=a.vehicle_id
+             WHERE e.status='active' AND r.tenant_id=%s AND vi.fonte_codigo='tracker'
+               AND vi.tipo_identidade='device_id' AND vi.valor_externo=%s AND vi.ativo=TRUE
+        """, (tenant, str(device_id)))
+        executions = cursor.fetchall()
+        # Mantém o vínculo protegido até gravar o ponto.
+        return [evaluate_execution_position(row['id'], source='tracker', **position)
+                for row in executions]
     finally:cursor.close();conn.close()
-    return [evaluate_execution_position(row['id'],source='tracker',**position) for row in executions]

@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from .monitor_db import get_connection
+from .tenant_scope import current_tenant_id
 from .operations_metrics import calculate_operations_metrics
 
 
@@ -20,6 +21,10 @@ def get_operations_metrics(period, source=None, severity=None, incident_type=Non
     cursor = conn.cursor(dictionary=True)
     clauses = ['i.opened_at >= %s', 'i.opened_at < %s']
     params = [period.start_utc, period.end_utc]
+    tenant = current_tenant_id(required=False)
+    if tenant:
+        clauses.append("i.tenant_id=%s")
+        params.append(tenant)
     for field, value in (('i.primary_source', source), ('i.severity', severity), ('i.incident_type', incident_type)):
         if value:
             clauses.append(f'{field}=%s')

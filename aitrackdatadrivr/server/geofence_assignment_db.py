@@ -6,6 +6,16 @@ from typing import Dict, List
 from uuid import uuid4
 
 from .monitor_db import get_connection
+from .tenant_access import binding_exists, driver_scope, vehicle_scope
+from .tenant_scope import current_tenant_id
+
+
+def assignment_scope(group_alias):
+    return f"""(
+        (ga.target_type='vehicle' AND {vehicle_scope('ga.vehicle_id')})
+        OR (ga.target_type='driver' AND {driver_scope('ga.driver_id')})
+        OR (ga.target_type='group' AND {group_alias}.tenant_id=%s)
+    )"""
 
 
 class AssignmentNotFound(Exception):
@@ -35,37 +45,42 @@ def _serialize(row: Dict) -> Dict:
 
 
 def assignment_options() -> Dict[str, List[Dict]]:
+    tenant = current_tenant_id(required=False)
+    vehicle_sql = ' AND ' + vehicle_scope('v.id') if tenant else ''
+    driver_sql = ' AND ' + driver_scope('d.id') if tenant else ''
+    binding_sql = ' AND ' + binding_exists('dirijabem', 'user_id', 'mi.valor_externo') if tenant else ''
+    group_sql = ' AND g.tenant_id=%s' if tenant else ''
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT id, public_id, placa,
                    COALESCE(NULLIF(placa, ''), NULLIF(descricao, ''), public_id) AS label
-              FROM monitoramento.veiculos
-             WHERE ativo = TRUE AND merged_into_id IS NULL
+              FROM monitoramento.veiculos v
+             WHERE ativo = TRUE AND merged_into_id IS NULL{vehicle_sql}
              ORDER BY placa IS NULL, placa, descricao, id
-        """)
+        """, (tenant, tenant) if tenant else ())
         vehicles = cursor.fetchall()
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT d.id, d.public_id,
                    COALESCE(NULLIF(d.nome, ''), CONCAT('Motorista #', d.id)) AS label,
                    (SELECT mi.valor_externo FROM monitoramento.motorista_identidades mi
                      WHERE mi.driver_id = d.id AND mi.fonte_codigo = 'dirijabem'
-                       AND mi.tipo_identidade = 'user_id' AND mi.ativo = TRUE
+                       AND mi.tipo_identidade = 'user_id' AND mi.ativo = TRUE{binding_sql}
                      LIMIT 1) AS codusu
               FROM monitoramento.motoristas d
-             WHERE d.ativo = TRUE
+             WHERE d.ativo = TRUE{driver_sql}
              ORDER BY d.nome IS NULL, d.nome, d.id
-        """)
+        """, (tenant, tenant) if tenant else ())
         drivers = cursor.fetchall()
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT g.id, g.public_id, g.nome AS label,
                    (SELECT COUNT(*) FROM monitoramento.monitoring_group_members gm
                      WHERE gm.group_id = g.id AND gm.ativo = TRUE) AS member_count
               FROM monitoramento.monitoring_groups g
-             WHERE g.ativo = TRUE
+             WHERE g.ativo = TRUE{group_sql}
              ORDER BY g.nome, g.id
-        """)
+        """, (tenant,) if tenant else ())
         groups = cursor.fetchall()
         return {
             'vehicles': [_serialize(row) for row in vehicles],
@@ -78,36 +93,41 @@ def assignment_options() -> Dict[str, List[Dict]]:
 
 
 def create_group(data: Dict) -> Dict:
+    tenant = current_tenant_id(required=False)
+    vehicle_sql = ' AND ' + vehicle_scope('v.id') if tenant else ''
+    driver_sql = ' AND ' + driver_scope('d.id') if tenant else ''
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     public_id = str(uuid4())
     try:
         conn.start_transaction()
-        cursor.execute("""
+        columns = ', tenant_id' if tenant else ''
+        placeholder = ', %s' if tenant else ''
+        cursor.execute(f"""
             INSERT INTO monitoramento.monitoring_groups
-                (public_id, nome, descricao, owner_ref, criado_por, atualizado_por)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (public_id, nome, descricao, owner_ref, criado_por, atualizado_por{columns})
+            VALUES (%s, %s, %s, %s, %s, %s{placeholder})
         """, (
             public_id, data['nome'], data.get('descricao'), data.get('owner_ref'),
-            data['actor_id'], data['actor_id'],
+            data['actor_id'], data['actor_id'], *((tenant,) if tenant else ()),
         ))
         group_id = cursor.lastrowid
         for vehicle_id in data['vehicle_ids']:
-            cursor.execute("""
+            cursor.execute(f"""
                 INSERT INTO monitoramento.monitoring_group_members
                     (group_id, member_type, vehicle_id, adicionado_por)
-                SELECT %s, 'vehicle', id, %s FROM monitoramento.veiculos
-                 WHERE id = %s AND ativo = TRUE AND merged_into_id IS NULL
-            """, (group_id, data['actor_id'], vehicle_id))
+                SELECT %s, 'vehicle', id, %s FROM monitoramento.veiculos v
+                 WHERE id = %s AND ativo = TRUE AND merged_into_id IS NULL{vehicle_sql}
+            """, (group_id, data['actor_id'], vehicle_id, *((tenant, tenant) if tenant else ())))
             if cursor.rowcount != 1:
                 raise InvalidAssignmentTarget()
         for driver_id in data['driver_ids']:
-            cursor.execute("""
+            cursor.execute(f"""
                 INSERT INTO monitoramento.monitoring_group_members
                     (group_id, member_type, driver_id, adicionado_por)
-                SELECT %s, 'driver', id, %s FROM monitoramento.motoristas
-                 WHERE id = %s AND ativo = TRUE
-            """, (group_id, data['actor_id'], driver_id))
+                SELECT %s, 'driver', id, %s FROM monitoramento.motoristas d
+                 WHERE id = %s AND ativo = TRUE{driver_sql}
+            """, (group_id, data['actor_id'], driver_id, *((tenant,) if tenant else ())))
             if cursor.rowcount != 1:
                 raise InvalidAssignmentTarget()
         cursor.execute("""
@@ -148,10 +168,12 @@ ASSIGNMENT_SELECT = """
 
 
 def _geofence(cursor, reference: str) -> Dict:
+    tenant = current_tenant_id(required=False)
+    scope = ' AND tenant_id=%s' if tenant else ''
     column = 'id' if reference.isdigit() else 'public_id'
     cursor.execute(
-        f'SELECT id, regra, status FROM monitoramento.geofences WHERE {column} = %s',
-        (int(reference) if reference.isdigit() else reference,),
+        f'SELECT id, regra, status FROM monitoramento.geofences WHERE {column} = %s{scope}',
+        (int(reference) if reference.isdigit() else reference, *((tenant,) if tenant else ())),
     )
     row = cursor.fetchone()
     if not row or row['status'] == 'archived':
@@ -165,9 +187,11 @@ def list_assignments(reference: str, include_inactive: bool = False) -> List[Dic
     try:
         fence = _geofence(cursor, reference)
         active_clause = '' if include_inactive else ' AND ga.ativo = TRUE'
+        tenant = current_tenant_id(required=False)
+        scope = ' AND ' + assignment_scope('g') if tenant else ''
         cursor.execute(
-            ASSIGNMENT_SELECT + f' WHERE ga.geofence_id = %s{active_clause} ORDER BY ga.ativo DESC, ga.id',
-            (fence['id'],),
+            ASSIGNMENT_SELECT + f' WHERE ga.geofence_id = %s{active_clause}{scope} ORDER BY ga.ativo DESC, ga.id',
+            (fence['id'], *((tenant,) * 4 if tenant else ())),
         )
         assignments = [_serialize(row) for row in cursor.fetchall()]
         for assignment in assignments:
@@ -200,9 +224,18 @@ def assign_target(reference: str, data: Dict) -> Dict:
             'driver': ('monitoramento.motoristas', 'ativo = TRUE'),
             'group': ('monitoramento.monitoring_groups', 'ativo = TRUE'),
         }[data['target_type']]
+        tenant = current_tenant_id(required=False)
+        scope, scope_params = '', ()
+        if tenant:
+            predicate, scope_params = {
+                'vehicle': (vehicle_scope('target.id'), (tenant, tenant)),
+                'driver': (driver_scope('target.id'), (tenant,)),
+                'group': ('target.tenant_id=%s', (tenant,)),
+            }[data['target_type']]
+            scope = ' AND ' + predicate
         cursor.execute(
-            f'SELECT id FROM {target_table[0]} WHERE id = %s AND {target_table[1]}',
-            (data['target_id'],),
+            f'SELECT id FROM {target_table[0]} target WHERE id = %s AND {target_table[1]}{scope}',
+            (data['target_id'], *scope_params),
         )
         if cursor.fetchone() is None:
             raise InvalidAssignmentTarget()

@@ -7,6 +7,7 @@ from typing import Dict, Optional
 
 from .agent_dispatch import LOCAL_MODEL, LOCAL_PROVIDER
 from .monitor_db import get_connection
+from .tenant_scope import current_tenant_id
 
 
 VALID_STATUSES = {'draft', 'active', 'superseded', 'retired'}
@@ -94,7 +95,8 @@ def _validate(payload: Dict) -> Dict:
 def list_configurations(agent_key: Optional[str] = None, status: Optional[str] = None):
     if status and status not in VALID_STATUSES:
         raise ValueError('status inválido')
-    clauses, params = [], []
+    tenant = current_tenant_id(required=False)
+    clauses, params = (['a.tenant_id=%s'], [tenant]) if tenant else ([], [])
     if agent_key:
         clauses.append('a.agent_key=%s')
         params.append(agent_key)
@@ -145,29 +147,33 @@ def list_configurations(agent_key: Optional[str] = None, status: Optional[str] =
 
 
 def list_agents():
+    tenant = current_tenant_id(required=False)
     conn=get_connection();cursor=conn.cursor(dictionary=True)
     try:
         cursor.execute(
             "SELECT a.id,a.agent_key,a.display_name,a.monitor_id,a.lifecycle_status,"
             "COUNT(v.id) version_count,MAX(CASE WHEN v.status='active' THEN v.id END) active_config_id "
             "FROM monitoramento.agent_definitions a LEFT JOIN "
-            "monitoramento.agent_config_versions v ON v.agent_id=a.id "
+            "monitoramento.agent_config_versions v ON v.agent_id=a.id " +
+            ("WHERE a.tenant_id=%s " if tenant else "") +
             "GROUP BY a.id,a.agent_key,a.display_name,a.monitor_id,a.lifecycle_status "
-            "ORDER BY a.display_name,a.id")
+            "ORDER BY a.display_name,a.id", (tenant,) if tenant else ())
         return cursor.fetchall()
     finally:cursor.close();conn.close()
 
 
 def create_configuration(payload: Dict) -> Dict:
     data = _validate(payload)
+    tenant = current_tenant_id(required=False)
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         conn.start_transaction()
         cursor.execute(
             "SELECT id FROM monitoramento.agent_definitions "
-            "WHERE agent_key=%s AND lifecycle_status='active' FOR UPDATE",
-            (data['agent_key'],),
+            "WHERE agent_key=%s AND lifecycle_status='active'" +
+            (' AND tenant_id=%s' if tenant else '') + ' FOR UPDATE',
+            (data['agent_key'], tenant) if tenant else (data['agent_key'],),
         )
         agent = cursor.fetchone()
         if not agent:
@@ -215,6 +221,7 @@ def create_configuration(payload: Dict) -> Dict:
 
 def activate_configuration(config_id: int, actor: str, reason: str,
                            correlation_id: Optional[str] = None) -> Dict:
+    tenant = current_tenant_id(required=False)
     actor, reason = str(actor or '').strip(), str(reason or '').strip()
     if not actor or len(reason) < 5:
         raise ValueError('actor e reason (mín. 5) são obrigatórios')
@@ -223,8 +230,10 @@ def activate_configuration(config_id: int, actor: str, reason: str,
     try:
         conn.start_transaction()
         cursor.execute(
-            "SELECT * FROM monitoramento.agent_config_versions WHERE id=%s FOR UPDATE",
-            (config_id,),
+            "SELECT v.* FROM monitoramento.agent_config_versions v "
+            "JOIN monitoramento.agent_definitions a ON a.id=v.agent_id WHERE v.id=%s" +
+            (' AND a.tenant_id=%s' if tenant else '') + ' FOR UPDATE',
+            (config_id, tenant) if tenant else (config_id,),
         )
         target = cursor.fetchone()
         if not target:

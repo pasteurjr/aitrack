@@ -62,7 +62,7 @@ def agent_db(tmp_path, monkeypatch):
             CREATE TABLE dirijabem.usuario (CODUSU INT PRIMARY KEY, NOMUSU VARCHAR(100));
         """)
         db.sql(b'USE tracker;\n' + (PROJECT / 'migrations' / '003_create_eventos_table.sql').read_bytes())
-        for number in range(10, 68):
+        for number in range(10, 69):
             migration, = (PROJECT / 'migrations').glob(f'{number:03}_*.sql')
             db.sql(migration.read_bytes())
         db.sql(SEED.encode())

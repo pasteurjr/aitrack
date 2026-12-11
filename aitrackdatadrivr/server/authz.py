@@ -27,6 +27,8 @@ def required_permission(path, method):
         if any(part in path for part in ('false-positive', 'false-negatives', 'resolve')):
             return 'incident.classify'
         return 'incident.operate'
+    if path.startswith('/api/alerts'):
+        return 'incident.read' if method == 'GET' else 'incident.operate'
     if path.startswith('/api/internal-notifications'):
         return 'notification.operate' if method != 'GET' else 'incident.read'
     if path.startswith('/api/geofences'):
@@ -34,7 +36,9 @@ def required_permission(path, method):
     if path.startswith('/api/routes'):
         return 'route.manage' if method != 'GET' else 'fleet.read'
     if path.startswith('/api/agent-configurations'):
-        return 'agent.configure' if method != 'GET' else 'fleet.read'
+        return 'agent.configure'
+    if path.startswith('/api/agent-controls/'):
+        return 'incident.read' if method == 'GET' else 'incident.operate'
     if path == '/api/agent-runs':
         return 'agent.configure'
     if path.startswith('/api/detector-policies'):

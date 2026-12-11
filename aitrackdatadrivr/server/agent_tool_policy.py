@@ -6,6 +6,7 @@ from typing import Dict
 
 from .agent_read_tools import TOOL_NAMES, ToolDenied, ToolScope
 from .monitor_db import get_connection
+from .tenant_scope import current_tenant_id
 
 
 CONSTRAINT_FIELDS = {'allowed_arguments', 'allowed_sources', 'max_limit'}
@@ -90,11 +91,14 @@ def add_tool_policy(config_version_id: int, tool_name: str, constraints: Dict,
     value=validate_constraints(tool_name,constraints)
     actor,reason=str(actor or '').strip(),str(reason or '').strip()
     if not actor or len(reason)<5:raise ValueError('actor e reason são obrigatórios')
+    tenant = current_tenant_id(required=False)
     conn=get_connection();cursor=conn.cursor(dictionary=True)
     try:
         conn.start_transaction();cursor.execute(
-            "SELECT status FROM monitoramento.agent_config_versions WHERE id=%s FOR UPDATE",
-            (config_version_id,),
+            "SELECT v.status FROM monitoramento.agent_config_versions v "
+            "JOIN monitoramento.agent_definitions a ON a.id=v.agent_id WHERE v.id=%s" +
+            (' AND a.tenant_id=%s' if tenant else '') + ' FOR UPDATE',
+            (config_version_id, tenant) if tenant else (config_version_id,),
         );config=cursor.fetchone()
         if not config:raise LookupError('Configuração não encontrada')
         if config['status']!='draft':raise ValueError('Políticas só podem ser adicionadas a draft')
