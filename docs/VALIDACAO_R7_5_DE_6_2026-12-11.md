@@ -72,4 +72,4 @@ python3 scripts/run_local_recovery_drill.py --current f09b2cf --previous 63e3fe3
 
 A correção preserva a classificação dos chamados encerrados a partir desta versão. Ocorrências históricas eventualmente reclassificadas exigem conferência pela timeline. A prontidão de integração pelo frescor e as lacunas de detecção do quadro acima seguem como achados para novo aceite.
 
-**Restam duas etapas.** Primeiro, fechar o exercício com a equipe. Depois, na etapa 6/6, reavaliar a liberação da frota real. Os testes controlados seguem autorizados. A frota real segue sem liberação. [Roteiro da operação](EXERCICIO_OPERACIONAL_R7.md)
+**Falta fechar o exercício com a equipe.** A etapa 6/6 já avaliou a liberação e manteve a frota real sem autorização. Os testes controlados seguem autorizados. [Roteiro da operação](EXERCICIO_OPERACIONAL_R7.md) · [Decisão 6/6](DECISAO_FROTA_REAL_6_DE_6_2026-12-11.md)

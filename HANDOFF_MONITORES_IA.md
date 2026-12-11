@@ -1193,6 +1193,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-11 | Pós-auditoria 5/6 · Restauração dos três bancos | Checkpoint `ddb8ff7` | Tracker, Dirija Bem e monitoramento, migrations operacionais até 068. Restaurados em runtime separado com paridade das linhas/triggers verificados, sessão anterior e login novo. Roteiro dos oito cenários tem registro por papel, horário, evidência e decisão. Aceite humano pendente. Evidência `docs/evidence/ensaio-r7-2026-12-11/restauro-tres-bases.json`. |
 
+| 2026-12-11 | Pós-auditoria 6/6 · Decisão de frota real | Checkpoint `956e339` | Decisão concluída. GO para testes sintéticos, NO-GO para frota real. Os achados de detecção e frescor do Tracker e os aceites humanos e de implantação estão registrados em `docs/DECISAO_FROTA_REAL_6_DE_6_2026-12-11.md`. Falta fechar o exercício humano R7, etapa 5/6. |
+
 ---
 
 ## Apêndice A — Endpoints

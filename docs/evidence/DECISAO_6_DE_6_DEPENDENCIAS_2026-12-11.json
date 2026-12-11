@@ -1,0 +1,93 @@
+{
+  "schema_version": "aitrack-pilot-dependency-review.v1",
+  "generated_at": "2026-12-11T13:13:41.486905+00:00",
+  "reviewed_revision": "956e339",
+  "app1": {
+    "lockfile": "frontend/package-lock.json",
+    "sha256": "0ad15120857cd3f71c47110e0dc350115bc52615d077febdd9372a5bcea6edc4",
+    "advisories": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "dependency_count": 240
+  },
+  "app2": {
+    "lockfile": "aitrackdatadrivr/frontend/package-lock.json",
+    "sha256": "70571be634fbb83840df6487ff3f9eaacc5c311b93f7540e1320be553388deb4",
+    "advisories": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "dependency_count": 266
+  },
+  "python": {
+    "requirements": "requirements-monitors.txt",
+    "sha256": "84d1578fc5f8c1441a6a96baffc66deb6ed32731fdccb4b94f5a2ae96bda6889",
+    "scope": "resolved dependencies from requirements, not an inventory of the target deployment",
+    "dependencies": [
+      {
+        "name": "bcrypt",
+        "version": "5.1.0",
+        "advisory_count": 0
+      },
+      {
+        "name": "blinker",
+        "version": "1.9.0",
+        "advisory_count": 0
+      },
+      {
+        "name": "click",
+        "version": "8.5.1",
+        "advisory_count": 0
+      },
+      {
+        "name": "flask",
+        "version": "3.1.3",
+        "advisory_count": 0
+      },
+      {
+        "name": "flask-cors",
+        "version": "6.0.5",
+        "advisory_count": 0
+      },
+      {
+        "name": "itsdangerous",
+        "version": "2.2.0",
+        "advisory_count": 0
+      },
+      {
+        "name": "jinja2",
+        "version": "3.1.6",
+        "advisory_count": 0
+      },
+      {
+        "name": "markupsafe",
+        "version": "3.0.4",
+        "advisory_count": 0
+      },
+      {
+        "name": "mysql-connector-python",
+        "version": "26.10.0",
+        "advisory_count": 0
+      },
+      {
+        "name": "schedule",
+        "version": "1.2.2",
+        "advisory_count": 0
+      },
+      {
+        "name": "werkzeug",
+        "version": "3.1.9",
+        "advisory_count": 0
+      }
+    ]
+  }
+}
