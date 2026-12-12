@@ -4,6 +4,9 @@ from datetime import datetime, timedelta
 from typing import Dict, Optional
 
 
+from .incident_state_machine import HISTORICAL_RESOLUTION_CODE
+
+
 SLA_SECONDS = {
     'critical': 5 * 60,
     'high': 15 * 60,
@@ -22,6 +25,10 @@ def enrich_sla(incident: Dict, now: Optional[datetime] = None) -> Dict:
     """Acrescenta estado/tempo do SLA sem alterar os campos persistidos."""
     now = now or datetime.now()
     result = dict(incident)
+    result['historical'] = incident.get('resolution_code') == HISTORICAL_RESOLUTION_CODE
+    if result['historical']:
+        result.update(sla_status='not_set', sla_seconds_remaining=None, sla_progress_percent=None)
+        return result
     due_at = incident.get('sla_due_at')
     if incident.get('status') in {'resolved', 'closed'}:
         result.update(sla_status='completed', sla_seconds_remaining=None, sla_progress_percent=100)

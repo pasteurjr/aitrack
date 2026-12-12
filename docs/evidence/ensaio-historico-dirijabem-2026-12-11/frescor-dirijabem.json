@@ -1,0 +1,15 @@
+{
+  "schema_version": "dirijabem-freshness-rehearsal.v1",
+  "generated_at": "2026-12-12T01:38:39.320684+00:00",
+  "source": "dirijabem",
+  "initial_ready_http": 503,
+  "degraded_ready_http": 200,
+  "outage_ready_http": 503,
+  "outage_age_seconds": 181,
+  "delayed_trip_start_minutes": 8,
+  "delayed_points": 3,
+  "ready_http_after_delayed_trip": 503,
+  "new_points_for_recovery": 3,
+  "ready_http_after_recovery": 200,
+  "replayed_points": 0
+}

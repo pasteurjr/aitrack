@@ -8,7 +8,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .monitor_db import get_connection
 from .identity_db import configured_read_mode
-from .incident_state_machine import FALSE_NEGATIVE_REASONS, plan_transition
+from .incident_state_machine import FALSE_NEGATIVE_REASONS, HISTORICAL_RESOLUTION_CODE, plan_transition
 from .incident_sla import deadline_for, enrich_sla
 from .action_queue_db import list_incident_action_timeline
 from .tenant_access import binding_exists, vehicle_scope
@@ -119,6 +119,9 @@ def _where_clause(filters: Dict, tenant_id=None) -> Tuple[str, List]:
         if filters.get(key) is not None:
             clauses.append(f'{column} = %s')
             params.append(filters[key])
+    if filters.get('historical_only'):
+        clauses.append("i.status = 'closed' AND i.resolution_code = %s")
+        params.append(HISTORICAL_RESOLUTION_CODE)
     if filters.get('open_only'):
         clauses.append("i.status NOT IN ('resolved', 'closed')")
     return (' WHERE ' + ' AND '.join(clauses) if clauses else ''), params

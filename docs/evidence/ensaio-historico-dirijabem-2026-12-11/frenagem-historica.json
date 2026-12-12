@@ -1,0 +1,21 @@
+{
+  "schema_version": "dirijabem-late-brake.v1",
+  "source": "dirijabem",
+  "out_of_order_observation_offsets_seconds": [
+    0,
+    2,
+    1
+  ],
+  "before_kmh": 66.0,
+  "after_kmh": 31.0,
+  "braking_duration_seconds": 1.0,
+  "observed_at": "2026-12-11T22:30:35",
+  "received_at": "2026-12-11T22:38:34.638915",
+  "delay_seconds": 479,
+  "status": "closed",
+  "historical": true,
+  "sla_due_at": null,
+  "evidence_entries_after_retry": 1,
+  "excluded_future_and_old_trips": 2,
+  "automatic_actions": 0
+}

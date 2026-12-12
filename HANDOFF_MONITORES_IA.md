@@ -1201,6 +1201,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-11 | Correção após 6/6 · Direção perigosa | Checkpoint `eea3d03` | Tracker avalia frenagem e aceleração com duas amostras e curva com quatro. Limites de velocidade por empresa e veículo atendem as duas fontes. Curva Dirija Bem foi validada em simulação. Nos 37 casos, 20 acertos positivos, 3 falsos negativos e zero falsos positivos observados. Relatório `docs/VALIDACAO_DIRECAO_PERIGOSA_2026-12-11.md`. |
 
+| 2026-12-11 | Correção após 6/6 · Telemetria atrasada Dirija Bem | Checkpoint `9b9301c` | Ocorrências de frenagem e aceleração de 5 min a 24 h reconciliadas pela hora observada, com histórico separado do atendimento. Ensaio com 20 incidentes operacionais, 1 histórico, 2 casos ausentes considerando o histórico e zero falsos positivos. Relatório `docs/VALIDACAO_HISTORICO_DIRIJABEM_2026-12-11.md`. |
+
 ---
 
 ## Apêndice A — Endpoints

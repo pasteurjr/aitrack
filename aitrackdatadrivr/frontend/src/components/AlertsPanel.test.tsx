@@ -258,3 +258,32 @@ it('registra falso negativo com veículo e taxonomia explícitos', async () => {
     }),
   ));
 });
+
+it('consulta e exibe o histórico de telemetria atrasada sem ações de atendimento', async () => {
+  const historical = {
+    ...incident,
+    title: 'Frenagem brusca detectada',
+    summary: 'Telemetria recebida com atraso. Velocidade de 66 para 31 km/h.',
+    status: 'closed',
+    historical: true,
+    position_observed_at: '2026-11-06T14:52:00',
+    sla_due_at: null,
+    sla_status: 'not_set',
+  };
+  mockedIncidentService.getAll.mockResolvedValueOnce(listResponse([]) as never);
+  mockedIncidentService.getAll.mockResolvedValue(listResponse([historical]) as never);
+  mockedIncidentService.getById.mockResolvedValue({
+    data: { incident: { ...historical, timeline_total: 0, timeline: [], detection_outcome: 'unreviewed' } },
+  } as never);
+  render(<AlertsPanel />);
+
+  await screen.findByText('Fila sem incidentes');
+  fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'historical' } });
+  expect(mockedIncidentService.getAll).toHaveBeenLastCalledWith({ limit: 200, historical_only: true });
+  expect(await screen.findByText('Histórico')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: historical.title }));
+  expect(await screen.findByText('Ocorrido em')).toBeInTheDocument();
+  expect(screen.getByText('Recebido em')).toBeInTheDocument();
+  expect(screen.queryByText('Prazo do SLA')).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Ações do operador' })).not.toBeInTheDocument();
+});

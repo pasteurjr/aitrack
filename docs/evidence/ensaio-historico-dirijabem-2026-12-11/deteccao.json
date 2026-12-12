@@ -1,0 +1,1562 @@
+{
+  "schema_version": "r7-detector-rehearsal.v2",
+  "case_count": 37,
+  "transport": {
+    "tracker": "Suntech TCP loopback",
+    "dirijabem": "VirtualDriver e polling MariaDB"
+  },
+  "generated_at": "2026-12-12T01:38:31.581850+00:00",
+  "source_points": {
+    "tracker": 63,
+    "dirijabem": 66
+  },
+  "dirijabem_points_on_second_poll": 0,
+  "automatic_incident_count": 21,
+  "historical_incident_count": 1,
+  "live_incident_count": 20,
+  "external_deliveries": 0,
+  "metrics": {
+    "tp": 21,
+    "fp": 0,
+    "fn": 2,
+    "tn": 14,
+    "fpr": 0.0,
+    "fpr_ci95": [
+      0.0,
+      0.2153
+    ],
+    "fnr": 0.08695652173913043,
+    "fnr_ci95": [
+      0.0242,
+      0.268
+    ]
+  },
+  "live_metrics": {
+    "tp": 20,
+    "fp": 0,
+    "fn": 3,
+    "tn": 14,
+    "fpr": 0.0,
+    "fpr_ci95": [
+      0.0,
+      0.2153
+    ],
+    "fnr": 0.13043478260869565,
+    "fnr_ci95": [
+      0.0454,
+      0.3213
+    ]
+  },
+  "by_source": {
+    "tracker": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 1,
+      "tn": 7,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.3543
+      ],
+      "fnr": 0.09090909090909091,
+      "fnr_ci95": [
+        0.0162,
+        0.3774
+      ]
+    },
+    "dirijabem": {
+      "tp": 11,
+      "fp": 0,
+      "fn": 1,
+      "tn": 7,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.3543
+      ],
+      "fnr": 0.08333333333333333,
+      "fnr_ci95": [
+        0.0149,
+        0.3539
+      ]
+    }
+  },
+  "by_source_and_class": {
+    "tracker:geofence_violation": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "tn": 2,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.6576
+      ],
+      "fnr": 0.3333333333333333,
+      "fnr_ci95": [
+        0.0615,
+        0.7923
+      ]
+    },
+    "tracker:harsh_accel": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 1,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.7935
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "tracker:harsh_brake": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 1,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.7935
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "tracker:sharp_turn": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 1,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.7935
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "tracker:speeding": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 2,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.6576
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "dirijabem:geofence_violation": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 1,
+      "tn": 2,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.6576
+      ],
+      "fnr": 0.3333333333333333,
+      "fnr_ci95": [
+        0.0615,
+        0.7923
+      ]
+    },
+    "dirijabem:harsh_accel": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 1,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.7935
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "dirijabem:harsh_brake": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "tn": 1,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.7935
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.5615
+      ]
+    },
+    "dirijabem:sharp_turn": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 1,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.7935
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "dirijabem:speeding": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 2,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.6576
+      ],
+      "fnr": 0.0,
+      "fnr_ci95": [
+        0.0,
+        0.6576
+      ]
+    }
+  },
+  "cases": [
+    {
+      "case_id": "tracker:brake-dense",
+      "source": "tracker",
+      "incident_type": "harsh_brake",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Frenagem de 66 para 31 km/h em 1 s.",
+      "speed_kmh": [
+        70,
+        66,
+        31
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        1
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_brake": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:brake-sparse",
+      "source": "tracker",
+      "incident_type": "harsh_brake",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Frenagem de 65 para 28 km/h em 2 s. Só duas amostras.",
+      "speed_kmh": [
+        65,
+        28
+      ],
+      "cadence_seconds": 2,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        2
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_brake": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:brake-smooth",
+      "source": "tracker",
+      "incident_type": "harsh_brake",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Desaceleração suave de 3 km/h em 2 s.",
+      "speed_kmh": [
+        55,
+        53,
+        52
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:accel-dense",
+      "source": "tracker",
+      "incident_type": "harsh_accel",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Aceleração de 25 para 60 km/h em 1 s.",
+      "speed_kmh": [
+        20,
+        25,
+        60
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        3
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_accel": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:accel-sparse",
+      "source": "tracker",
+      "incident_type": "harsh_accel",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Aceleração de 18 para 49 km/h em 2 s. Só duas amostras.",
+      "speed_kmh": [
+        18,
+        49
+      ],
+      "cadence_seconds": 2,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        4
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_accel": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:accel-smooth",
+      "source": "tracker",
+      "incident_type": "harsh_accel",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Aceleração suave de 3 km/h em 2 s.",
+      "speed_kmh": [
+        28,
+        30,
+        31
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:speed-over-80",
+      "source": "tracker",
+      "incident_type": "speeding",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "95 km/h sustentados em via de 80 km/h.",
+      "speed_kmh": [
+        95,
+        95,
+        95
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 4,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 80,
+      "delay_minutes": 0,
+      "incident_ids": [
+        5
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "speeding": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:speed-below-100",
+      "source": "tracker",
+      "incident_type": "speeding",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "86 km/h sustentados em via de 100 km/h.",
+      "speed_kmh": [
+        86,
+        86,
+        86
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 5,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 100,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:speed-over-30",
+      "source": "tracker",
+      "incident_type": "speeding",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "48 km/h sustentados em via de 30 km/h.",
+      "speed_kmh": [
+        48,
+        48,
+        48
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 6,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 30,
+      "delay_minutes": 0,
+      "incident_ids": [
+        6
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "speeding": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:speed-below-80",
+      "source": "tracker",
+      "incident_type": "speeding",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "69 km/h sustentados em via de 80 km/h.",
+      "speed_kmh": [
+        69,
+        69,
+        69
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 7,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 80,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:turn-at-speed",
+      "source": "tracker",
+      "incident_type": "sharp_turn",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Mudança de 90° em 4 s a 60 km/h.",
+      "speed_kmh": [
+        60,
+        60,
+        60,
+        60,
+        60
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [
+        0,
+        15,
+        43,
+        67,
+        90
+      ],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        7
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "sharp_turn": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:turn-north-wrap",
+      "source": "tracker",
+      "incident_type": "sharp_turn",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Curva suave de 4° cruzando o norte.",
+      "speed_kmh": [
+        45,
+        45,
+        45,
+        45,
+        45
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [
+        358,
+        359,
+        0,
+        1,
+        2
+      ],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:turn-sparse",
+      "source": "tracker",
+      "incident_type": "sharp_turn",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Mudança de 90° em 3 s a 60 km/h. Só quatro amostras.",
+      "speed_kmh": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [
+        0,
+        30,
+        58,
+        90
+      ],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        8
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "sharp_turn": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:circle-exit",
+      "source": "tracker",
+      "incident_type": "geofence_violation",
+      "expected_event": true,
+      "severity": "critical",
+      "label_basis": "Veículo sai do círculo e permanece fora.",
+      "speed_kmh": [
+        33,
+        33,
+        33,
+        33
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "circle",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        9
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "geofence_violation": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:polygon-exit",
+      "source": "tracker",
+      "incident_type": "geofence_violation",
+      "expected_event": true,
+      "severity": "critical",
+      "label_basis": "Veículo sai do polígono e permanece fora.",
+      "speed_kmh": [
+        33,
+        33,
+        33,
+        33
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "polygon",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        10
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "geofence_violation": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:fence-single-gps-jump",
+      "source": "tracker",
+      "incident_type": "geofence_violation",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Veículo permanece dentro. Uma fixação GPS indica saída.",
+      "speed_kmh": [
+        25,
+        25,
+        25,
+        25
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "circle",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [
+        "inconsistent_movement"
+      ],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:fence-double-gps-jump",
+      "source": "tracker",
+      "incident_type": "geofence_violation",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Veículo permanece dentro. Duas fixações consecutivas indicam saída.",
+      "speed_kmh": [
+        25,
+        25,
+        25,
+        25,
+        25
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "circle",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [
+        "inconsistent_movement"
+      ],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:fence-brief-exit",
+      "source": "tracker",
+      "incident_type": "geofence_violation",
+      "expected_event": true,
+      "severity": "critical",
+      "label_basis": "Veículo realmente cruza a cerca e retorna antes da segunda amostra fora.",
+      "speed_kmh": [
+        33,
+        33,
+        33,
+        33
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "polygon",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "fn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [
+        "unconfirmed_crossing"
+      ],
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:brake-dense",
+      "source": "dirijabem",
+      "incident_type": "harsh_brake",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Frenagem de 66 para 31 km/h em 1 s.",
+      "speed_kmh": [
+        70,
+        66,
+        31
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        11
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_brake": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:brake-sparse",
+      "source": "dirijabem",
+      "incident_type": "harsh_brake",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Frenagem de 65 para 28 km/h em 2 s. Só duas amostras.",
+      "speed_kmh": [
+        65,
+        28
+      ],
+      "cadence_seconds": 2,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        12
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_brake": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:brake-smooth",
+      "source": "dirijabem",
+      "incident_type": "harsh_brake",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Desaceleração suave de 3 km/h em 2 s.",
+      "speed_kmh": [
+        55,
+        53,
+        52
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:accel-dense",
+      "source": "dirijabem",
+      "incident_type": "harsh_accel",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Aceleração de 25 para 60 km/h em 1 s.",
+      "speed_kmh": [
+        20,
+        25,
+        60
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        13
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_accel": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:accel-sparse",
+      "source": "dirijabem",
+      "incident_type": "harsh_accel",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Aceleração de 18 para 49 km/h em 2 s. Só duas amostras.",
+      "speed_kmh": [
+        18,
+        49
+      ],
+      "cadence_seconds": 2,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        14
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "harsh_accel": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:accel-smooth",
+      "source": "dirijabem",
+      "incident_type": "harsh_accel",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Aceleração suave de 3 km/h em 2 s.",
+      "speed_kmh": [
+        28,
+        30,
+        31
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:speed-over-80",
+      "source": "dirijabem",
+      "incident_type": "speeding",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "95 km/h sustentados em via de 80 km/h.",
+      "speed_kmh": [
+        95,
+        95,
+        95
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 8,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 80,
+      "delay_minutes": 0,
+      "incident_ids": [
+        15
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "speeding": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:speed-below-100",
+      "source": "dirijabem",
+      "incident_type": "speeding",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "86 km/h sustentados em via de 100 km/h.",
+      "speed_kmh": [
+        86,
+        86,
+        86
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 9,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 100,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:speed-over-30",
+      "source": "dirijabem",
+      "incident_type": "speeding",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "48 km/h sustentados em via de 30 km/h.",
+      "speed_kmh": [
+        48,
+        48,
+        48
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 10,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 30,
+      "delay_minutes": 0,
+      "incident_ids": [
+        16
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "speeding": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:speed-below-80",
+      "source": "dirijabem",
+      "incident_type": "speeding",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "69 km/h sustentados em via de 80 km/h.",
+      "speed_kmh": [
+        69,
+        69,
+        69
+      ],
+      "cadence_seconds": 3,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": {
+        "policy_id": 11,
+        "version": 1
+      },
+      "geometry": null,
+      "scenario_speed_limit_kmh": 80,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:turn-at-speed",
+      "source": "dirijabem",
+      "incident_type": "sharp_turn",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Mudança de 90° em 4 s a 60 km/h.",
+      "speed_kmh": [
+        60,
+        60,
+        60,
+        60,
+        60
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [
+        0,
+        15,
+        43,
+        67,
+        90
+      ],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        17
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "sharp_turn": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:turn-north-wrap",
+      "source": "dirijabem",
+      "incident_type": "sharp_turn",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Curva suave de 4° cruzando o norte.",
+      "speed_kmh": [
+        45,
+        45,
+        45,
+        45,
+        45
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [
+        358,
+        359,
+        0,
+        1,
+        2
+      ],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:turn-sparse",
+      "source": "dirijabem",
+      "incident_type": "sharp_turn",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Mudança de 90° em 3 s a 60 km/h. Só quatro amostras.",
+      "speed_kmh": [
+        60,
+        60,
+        60,
+        60
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [
+        0,
+        30,
+        58,
+        90
+      ],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        18
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "sharp_turn": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:circle-exit",
+      "source": "dirijabem",
+      "incident_type": "geofence_violation",
+      "expected_event": true,
+      "severity": "critical",
+      "label_basis": "Veículo sai do círculo e permanece fora.",
+      "speed_kmh": [
+        33,
+        33,
+        33,
+        33
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "circle",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        19
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "geofence_violation": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:polygon-exit",
+      "source": "dirijabem",
+      "incident_type": "geofence_violation",
+      "expected_event": true,
+      "severity": "critical",
+      "label_basis": "Veículo sai do polígono e permanece fora.",
+      "speed_kmh": [
+        33,
+        33,
+        33,
+        33
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "polygon",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [
+        20
+      ],
+      "historical_incident_ids": [],
+      "live_outcome": "tp",
+      "all_observed_incident_types": {
+        "geofence_violation": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:fence-single-gps-jump",
+      "source": "dirijabem",
+      "incident_type": "geofence_violation",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Veículo permanece dentro. Uma fixação GPS indica saída.",
+      "speed_kmh": [
+        25,
+        25,
+        25,
+        25
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "circle",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [
+        "inconsistent_movement"
+      ],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:fence-double-gps-jump",
+      "source": "dirijabem",
+      "incident_type": "geofence_violation",
+      "expected_event": false,
+      "severity": "medium",
+      "label_basis": "Veículo permanece dentro. Duas fixações consecutivas indicam saída.",
+      "speed_kmh": [
+        25,
+        25,
+        25,
+        25,
+        25
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "circle",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "tn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [
+        "inconsistent_movement"
+      ],
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:fence-brief-exit",
+      "source": "dirijabem",
+      "incident_type": "geofence_violation",
+      "expected_event": true,
+      "severity": "critical",
+      "label_basis": "Veículo realmente cruza a cerca e retorna antes da segunda amostra fora.",
+      "speed_kmh": [
+        33,
+        33,
+        33,
+        33
+      ],
+      "cadence_seconds": 10,
+      "heading_deg": [],
+      "coordinates": [
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.62985,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ],
+        [
+          -46.63085,
+          -23.5505
+        ]
+      ],
+      "speed_rule": null,
+      "geometry": "polygon",
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 0,
+      "incident_ids": [],
+      "historical_incident_ids": [],
+      "live_outcome": "fn",
+      "all_observed_incident_types": {},
+      "crossing_review_reasons": [
+        "unconfirmed_crossing"
+      ],
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:brake-delayed",
+      "source": "dirijabem",
+      "incident_type": "harsh_brake",
+      "expected_event": true,
+      "severity": "high",
+      "label_basis": "Frenagem de 66 para 31 km/h em 1 s, recebida oito minutos depois.",
+      "speed_kmh": [
+        70,
+        66,
+        31
+      ],
+      "cadence_seconds": 1,
+      "heading_deg": [],
+      "coordinates": [],
+      "speed_rule": null,
+      "geometry": null,
+      "scenario_speed_limit_kmh": null,
+      "delay_minutes": 8,
+      "incident_ids": [
+        21
+      ],
+      "historical_incident_ids": [
+        21
+      ],
+      "live_outcome": "fn",
+      "all_observed_incident_types": {
+        "harsh_brake": 1
+      },
+      "crossing_review_reasons": [],
+      "outcome": "tp"
+    }
+  ]
+}

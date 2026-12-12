@@ -48,7 +48,7 @@ def test_lists_incidents_with_validated_filters_and_pagination(monkeypatch):
             'status': 'new', 'severity': 'high', 'primary_source': 'tracker',
             'incident_type': 'geofence_violation',
             'vehicle_id': 2, 'monitor_id': 3, 'assigned_to': 'operador',
-            'open_only': True,
+            'open_only': True, 'historical_only': False,
         },
         'limit': 25,
         'offset': 5,

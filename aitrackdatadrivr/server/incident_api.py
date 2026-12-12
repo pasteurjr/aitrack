@@ -134,6 +134,7 @@ def list_incidents():
             'monitor_id': _optional_positive_int('monitor_id'),
             'assigned_to': assigned_to,
             'open_only': _boolean_filter('open_only'),
+            'historical_only': _boolean_filter('historical_only'),
         }
         incidents, total = incident_db.list_incidents(filters, limit, offset)
         return jsonify({

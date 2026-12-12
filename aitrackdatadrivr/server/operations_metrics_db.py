@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from .incident_state_machine import HISTORICAL_RESOLUTION_CODE
 from .monitor_db import get_connection
 from .tenant_scope import current_tenant_id
 from .operations_metrics import calculate_operations_metrics
@@ -19,8 +20,11 @@ def get_operations_metrics(period, source=None, severity=None, incident_type=Non
     owns_connection = connection is None
     conn = connection or get_connection()
     cursor = conn.cursor(dictionary=True)
-    clauses = ['i.opened_at >= %s', 'i.opened_at < %s']
-    params = [period.start_utc, period.end_utc]
+    clauses = [
+        'i.opened_at >= %s', 'i.opened_at < %s',
+        '(i.resolution_code IS NULL OR i.resolution_code <> %s)',
+    ]
+    params = [period.start_utc, period.end_utc, HISTORICAL_RESOLUTION_CODE]
     tenant = current_tenant_id(required=False)
     if tenant:
         clauses.append("i.tenant_id=%s")

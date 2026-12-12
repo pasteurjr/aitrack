@@ -7,6 +7,7 @@ from typing import Dict, Optional
 
 from .agent_dispatch import enqueue_incident_analysis
 from .incident_sla import SLA_SECONDS, deadline_for
+from .incident_state_machine import HISTORICAL_RESOLUTION_CODE
 from .tenant_access import source_tenant
 
 
@@ -120,6 +121,8 @@ def correlate_episode(
     event: Dict,
     tracker_event_id: Optional[int] = None,
     score_after: Optional[float] = None,
+    *,
+    historical_received_at: Optional[datetime] = None,
 ) -> Dict:
     """Cria ou enriquece um incidente usando a transação do evento chamador."""
     if not isinstance(event, dict):
@@ -138,7 +141,9 @@ def correlate_episode(
     if severity not in VALID_SEVERITIES:
         raise ValueError('severity do episódio inválida')
 
-    vehicles = find_behavior_vehicles(cursor, event, source)
+    historical = historical_received_at is not None
+    observed_at = _event_timestamp(event.get('timestamp'))
+    vehicles = find_behavior_vehicles(cursor, event, source, active_at=observed_at if historical else None)
     if not vehicles:
         return {'status': 'ignored', 'reason': 'vehicle_identity_not_found'}
     if len(vehicles) != 1:
@@ -149,7 +154,6 @@ def correlate_episode(
     if tenant_id is None:
         return {'status': 'ignored', 'reason': 'source_tenant_not_found'}
 
-    observed_at = _event_timestamp(event.get('timestamp'))
     correlation_group = str(event.get('correlation_group') or episode_id).strip()
     correlation_key = _bounded_key(f'behavior:{vehicle["id"]}', correlation_group, 150)
     stored_episode_id = episode_id if len(episode_id) <= 64 else hashlib.sha256(
@@ -162,23 +166,35 @@ def correlate_episode(
             f"Velocidade de {event['speed']:g} km/h acima "
             f"do limite operacional de {event['speed_limit']:g} km/h."
         )
+    late_receipt = {}
+    if historical:
+        summary = (
+            f"Telemetria recebida com atraso. Velocidade de "
+            f"{event['speed_before']:g} para {event['speed_after']:g} km/h."
+        )
+        late_receipt = {
+            'received_at': historical_received_at.isoformat(),
+            'delay_seconds': int((historical_received_at - observed_at).total_seconds()),
+        }
     risk_score = None if score_after is None else max(0.0, min(100.0, 100.0 - float(score_after)))
-    context_snapshot = json.dumps(event, default=str, ensure_ascii=False)
+    context_snapshot = json.dumps({**event, **late_receipt}, default=str, ensure_ascii=False)
 
     cursor.execute("""
         INSERT INTO monitoramento.incidents
             (correlation_key, vehicle_id, origin_episode_id, incident_type,
-             title, summary, status, severity, risk_score, primary_source,
+             title, summary, severity, risk_score, primary_source,
              latitude, longitude, position_observed_at, context_snapshot,
-             opened_at, sla_due_at, tenant_id, event_count)
-        VALUES (%s, %s, %s, %s, %s, %s, 'new', %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, 0)
+             opened_at, sla_due_at, status, closed_at, resolution_code, tenant_id, event_count)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, 0)
         ON DUPLICATE KEY UPDATE correlation_key = VALUES(correlation_key)
     """, (
         correlation_key, vehicle['id'], stored_episode_id, event_type, title,
         summary, severity, risk_score, source,
-        event.get('lat'), event.get('lon'), observed_at, context_snapshot, observed_at,
-        deadline_for(severity), tenant_id,
+        event.get('lat'), event.get('lon'), observed_at, context_snapshot,
+        historical_received_at if historical else observed_at,
+        None if historical else deadline_for(severity), 'closed' if historical else 'new',
+        historical_received_at, HISTORICAL_RESOLUTION_CODE if historical else None, tenant_id,
     ))
     incident_created = cursor.rowcount == 1
     cursor.execute(
@@ -205,6 +221,7 @@ def correlate_episode(
         'event_type': event_type,
         'severity': severity,
         'observed_at': observed_at,
+        **late_receipt,
     }, default=str, ensure_ascii=False)
     cursor.execute("""
         INSERT INTO monitoramento.incident_timeline
@@ -217,7 +234,8 @@ def correlate_episode(
         ON DUPLICATE KEY UPDATE id = id
     """, (
         incident['id'], idempotency_key, source, f'Integração {source}',
-        f'Evidência {event_type} recebida de {source}', details,
+        'Telemetria atrasada registrada no histórico' if historical
+        else f'Evidência {event_type} recebida de {source}', details,
         timeline_event_id, source, evidence_ref[:150], correlation_group[:100],
         observed_at,
     ))
@@ -238,19 +256,20 @@ def correlate_episode(
                        WHEN %s IS NULL THEN risk_score
                        WHEN risk_score IS NULL OR %s > risk_score THEN %s
                        ELSE risk_score END,
-                   sla_due_at = LEAST(
-                       COALESCE(sla_due_at, CURRENT_TIMESTAMP(6) + INTERVAL %s SECOND),
-                       CURRENT_TIMESTAMP(6) + INTERVAL %s SECOND
-                   ),
+                   sla_due_at = CASE WHEN resolution_code = %s OR %s THEN sla_due_at ELSE
+                       LEAST(
+                           COALESCE(sla_due_at, CURRENT_TIMESTAMP(6) + INTERVAL %s SECOND),
+                           CURRENT_TIMESTAMP(6) + INTERVAL %s SECOND
+                       ) END,
                    updated_at = CURRENT_TIMESTAMP(6)
              WHERE id = %s
         """, (
             next_source, severity, severity, risk_score, risk_score, risk_score,
-            SLA_SECONDS[severity], SLA_SECONDS[severity],
+            HISTORICAL_RESOLUTION_CODE, historical, SLA_SECONDS[severity], SLA_SECONDS[severity],
             incident['id'],
         ))
 
-    if incident_created:
+    if incident_created and not historical:
         enqueue_incident_analysis(
             cursor, incident['id'], source, severity, observed_at, vehicle.get('driver_id'),
         )

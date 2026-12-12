@@ -16,7 +16,7 @@ interface AlertsPanelProps {
   initialIncidentId?: number | null;
 }
 
-type StatusFilter = 'open' | 'all' | IncidentStatus;
+type StatusFilter = 'open' | 'all' | 'historical' | IncidentStatus;
 type SeverityFilter = 'all' | IncidentSeverity;
 type IncidentTypeFilter = 'all' | 'geofence_violation' | 'speeding' | 'sharp_turn';
 
@@ -180,7 +180,9 @@ const AlertsPanel: React.FC<AlertsPanelProps> = ({ onVehicleSelect, initialIncid
     const filters = {
       limit: 200,
       ...(statusFilter === 'open' ? { open_only: true } : {}),
-      ...(statusFilter !== 'open' && statusFilter !== 'all' ? { status: statusFilter } : {}),
+      ...(statusFilter === 'historical' ? { historical_only: true } : {}),
+      ...(statusFilter !== 'open' && statusFilter !== 'all' && statusFilter !== 'historical'
+        ? { status: statusFilter } : {}),
       ...(severityFilter !== 'all' ? { severity: severityFilter } : {}),
       ...(incidentTypeFilter !== 'all' ? { incident_type: incidentTypeFilter } : {}),
     };
@@ -576,6 +578,7 @@ const QueueFilters: React.FC<{
         onChange={event => onStatusChange(event.target.value as StatusFilter)}
       >
         <option value="open">Somente abertos</option>
+        <option value="historical">Histórico de telemetria atrasada</option>
         <option value="all">Todos</option>
         {Object.entries(STATUS_LABELS).map(([value, label]) => (
           <option key={value} value={value}>{label}</option>
@@ -641,8 +644,11 @@ const IncidentList: React.FC<{
           </div>
           <div style={styles.badges}>
             <Badge label={SEVERITY_LABELS[incident.severity]} color={severityColor(incident.severity)} />
-            <Badge label={STATUS_LABELS[incident.status]} color={statusColor(incident.status)} />
-            <Badge label={SLA_LABELS[incident.sla_status]} color={SLA_COLORS[incident.sla_status]} />
+            <Badge label={incident.historical ? 'Histórico' : STATUS_LABELS[incident.status]}
+              color={statusColor(incident.status)} />
+            {!incident.historical && (
+              <Badge label={SLA_LABELS[incident.sla_status]} color={SLA_COLORS[incident.sla_status]} />
+            )}
           </div>
         </div>
         <p style={styles.description}>{incident.summary || 'Sem resumo adicional.'}</p>
@@ -725,9 +731,12 @@ const IncidentDetails: React.FC<{
         <article style={{ ...styles.card, borderLeft: `4px solid ${severityColor(incident.severity)}` }}>
           <div style={styles.badges}>
             <Badge label={SEVERITY_LABELS[incident.severity]} color={severityColor(incident.severity)} />
-            <Badge label={STATUS_LABELS[incident.status]} color={statusColor(incident.status)} />
+            <Badge label={incident.historical ? 'Histórico' : STATUS_LABELS[incident.status]}
+              color={statusColor(incident.status)} />
             <Badge label={SOURCE_LABELS[incident.primary_source]} color="#2563eb" />
-            <Badge label={SLA_LABELS[incident.sla_status]} color={SLA_COLORS[incident.sla_status]} />
+            {!incident.historical && (
+              <Badge label={SLA_LABELS[incident.sla_status]} color={SLA_COLORS[incident.sla_status]} />
+            )}
           </div>
           <h2 style={{ ...styles.cardTitle, fontSize: '18px', marginTop: '12px' }}>{incident.title}</h2>
           <p style={styles.description}>{incident.summary || 'Sem resumo adicional.'}</p>
@@ -737,12 +746,23 @@ const IncidentDetails: React.FC<{
             <Detail label="Monitor" value={incident.monitor_name || 'Sem monitor associado'} />
             <Detail label="Responsável" value={incident.assigned_to || 'Não atribuído'} />
             <Detail label="Risco" value={incident.risk_score === null ? 'Não calculado' : `${incident.risk_score.toFixed(1)}/100`} />
-            <Detail label="Aberto em" value={formatDateTime(incident.opened_at)} />
-            <Detail label="Prazo do SLA" value={
-              incident.sla_due_at
-                ? `${formatDateTime(incident.sla_due_at)} · ${formatSlaTime(incident.sla_seconds_remaining)}`
-                : 'Não definido'
-            } />
+            {incident.historical ? (
+              <>
+                {incident.position_observed_at && (
+                  <Detail label="Ocorrido em" value={formatDateTime(incident.position_observed_at)} />
+                )}
+                <Detail label="Recebido em" value={formatDateTime(incident.opened_at)} />
+              </>
+            ) : (
+              <>
+                <Detail label="Aberto em" value={formatDateTime(incident.opened_at)} />
+                <Detail label="Prazo do SLA" value={
+                  incident.sla_due_at
+                    ? `${formatDateTime(incident.sla_due_at)} · ${formatSlaTime(incident.sla_seconds_remaining)}`
+                    : 'Não definido'
+                } />
+              </>
+            )}
             <Detail label="Resultado da detecção" value={OUTCOME_LABELS[incident.detection_outcome]} />
             <Detail label="Motivo da classificação" value={
               incident.classification_reason
@@ -787,7 +807,7 @@ const IncidentDetails: React.FC<{
             <p style={styles.muted}>Exibindo somente as ações mais recentes.</p>
           )}
         </section>
-        {canOperate && <section style={{ ...styles.card, cursor: 'default' }}>
+        {canOperate && !incident.historical && <section style={{ ...styles.card, cursor: 'default' }}>
           <h3 style={styles.cardTitle}>Ações do operador</h3>
           {authenticated ? <p style={styles.muted}>Operador: {operatorName}</p> : <label style={styles.actionLabel}>
             Seu nome

@@ -3,6 +3,7 @@
 from datetime import datetime,timedelta
 import json
 from typing import Dict,Optional
+from .incident_state_machine import HISTORICAL_RESOLUTION_CODE
 from .monitor_db import get_connection
 
 ACTION_TYPES={'internal_notification','send_message','call_owner','notify_authorities','vehicle_command'}
@@ -66,6 +67,12 @@ def create_action(payload: Dict,connection=None):
             if existing['incident_id']!=incident:raise ActionConflict('Chave pertence a outro incidente')
             if owns:conn.commit()
             result=_serialize(existing);result['idempotent_replay']=True;return result
+        cursor.execute(
+            'SELECT id FROM monitoramento.incidents WHERE id=%s AND resolution_code=%s',
+            (incident, HISTORICAL_RESOLUTION_CODE),
+        )
+        if cursor.fetchone():
+            raise ValueError('Ocorrência histórica não gera ações')
         cursor.execute("""INSERT INTO monitoramento.action_queue(public_id,incident_id,agent_run_id,decision_id,action_index,action_type,target_type,target_ref,payload_json,policy_snapshot_json,priority,status,max_attempts,idempotency_key,correlation_id,causation_id) VALUES(UUID(),%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",(incident,payload.get('agent_run_id'),payload.get('decision_id'),payload.get('action_index'),action_type,target_type,str(payload.get('target_ref') or ''),json.dumps(body,separators=(',',':'),sort_keys=True),json.dumps(policy,separators=(',',':'),sort_keys=True),priority,initial,maximum,key,correlation,payload.get('causation_id')));action_id=cursor.lastrowid
         cursor.execute("INSERT INTO monitoramento.action_events(action_id,event_type,from_status,to_status,actor_type,actor_id,details_json,idempotency_key) VALUES(%s,'created',NULL,%s,%s,%s,%s,%s)",(action_id,initial,payload.get('actor_type','system'),payload.get('actor_id'),json.dumps({'priority':priority}),key+':created'))
         cursor.execute("SELECT * FROM monitoramento.action_queue WHERE id=%s",(action_id,));row=cursor.fetchone()

@@ -179,3 +179,13 @@ def test_rejects_values_that_exceed_database_contract():
             {'resolution_code': 'x' * 51, 'resolution_notes': 'Justificativa válida.'},
             NOW,
         )
+
+
+def test_late_telemetry_cannot_be_reopened_or_manually_assigned_its_reserved_code():
+    with pytest.raises(InvalidTransition, match='histórica'):
+        plan_transition(_incident('closed', resolution_code='late_telemetry'), 'reopen')
+    with pytest.raises(InvalidTransition, match='reservado'):
+        plan_transition(_incident('in_progress'), 'resolve', {
+            'resolution_code': 'late_telemetry', 'resolution_notes': 'Registro manual',
+            'classification_reason': 'confirmed_risk',
+        })

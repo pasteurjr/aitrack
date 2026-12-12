@@ -201,3 +201,26 @@ def test_legacy_event_without_episode_is_ignored_before_database_access():
 def test_rejects_invalid_episode_contract(event, message):
     with pytest.raises(ValueError, match=message):
         correlate_episode(FakeCursor(), event)
+
+
+def test_historical_incident_remains_without_agent_dispatch_or_deadline(monkeypatch):
+    from server import incident_correlator
+
+    dispatches = []
+    monkeypatch.setattr(incident_correlator, 'enqueue_incident_analysis', lambda *args: dispatches.append(args))
+    cursor = FakeCursor(incident_source='dirijabem')
+    observed_at = datetime(2026, 11, 6, 15, 0)
+    received_at = datetime(2026, 11, 6, 15, 8)
+
+    result = correlate_episode(cursor, {
+        'source': 'dirijabem', 'codusu': 614, 'type': 'harsh_brake',
+        'episode_id': 'dirijabem:22:harsh_brake', 'timestamp': observed_at,
+        'speed_before': 66, 'speed_after': 31, 'severity': 'high',
+    }, historical_received_at=received_at)
+
+    assert result['evidence_added'] and result['incident_created']
+    assert dispatches == []
+    insert = next(params for sql, params in cursor.statements if 'INSERT INTO monitoramento.incidents' in sql)
+    assert insert[11] == observed_at
+    assert insert[13:18] == (received_at, None, 'closed', received_at, 'late_telemetry')
+    assert '"delay_seconds": 480' in insert[12]

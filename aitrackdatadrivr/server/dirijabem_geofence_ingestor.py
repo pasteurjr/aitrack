@@ -59,7 +59,7 @@ def _load_or_initialize_offset(cursor) -> int:
 def _behavior_event(row):
     # VELATU é km/h. A unidade dos acelerômetros legados ainda não foi
     # confirmada. Usa-se a diferença de velocidade em duas amostras da viagem.
-    if not row['recent_sample'] or row['previous_at'] is None:
+    if row['previous_at'] is None:
         return None
     if row['speed_kmh'] is None or row['previous_speed_kmh'] is None:
         return None
@@ -82,6 +82,18 @@ def _behavior_event(row):
         'speed_before': previous_speed, 'speed_after': speed,
         'elapsed_seconds': elapsed, 'acceleration_ms2': round(acceleration, 3),
     })
+
+
+def _historical_behavior(cursor, row):
+    # A ordem de gravação pode divergir da ordem das observações na viagem.
+    cursor.execute("""
+        SELECT VELATU AS previous_speed_kmh, DATAHORA AS previous_at
+          FROM dirijabem.localizacaodados
+         WHERE CODVIA=%s AND DATAHORA >= %s - INTERVAL 10 SECOND AND DATAHORA < %s
+         ORDER BY DATAHORA DESC, LOCDADCOD DESC LIMIT 1
+    """, (row['trip_id'], row['observed_at'], row['observed_at']))
+    previous = cursor.fetchone()
+    return _behavior_event({**row, **previous}) if previous else None
 
 
 def _event(row, event_type, severity, measurements):
@@ -175,7 +187,9 @@ def poll_once() -> int:
                    p.DATAHORA AS previous_at, pp.DATAHORA AS previous_previous_at,
                    l.VARDIRATU AS direction_variation, p.VARDIRATU AS previous_direction_variation,
                    l.DATAHORA BETWEEN NOW() - INTERVAL 5 MINUTE
-                                  AND NOW() + INTERVAL 30 SECOND AS recent_sample
+                                  AND NOW() + INTERVAL 30 SECOND AS recent_sample,
+                   l.DATAHORA >= NOW() - INTERVAL 24 HOUR
+                     AND l.DATAHORA < NOW() - INTERVAL 5 MINUTE AS historical_sample
               FROM dirijabem.localizacaodados l
               JOIN dirijabem.viagem v ON v.CODVIA = l.CODVIA
          LEFT JOIN dirijabem.localizacaodados p
@@ -207,17 +221,23 @@ def poll_once() -> int:
         for row in rows:
             received_at = datetime.now()
             try:
-                events = [_behavior_event(row)]
+                events = []
                 if row['recent_sample']:
+                    events.append(_behavior_event(row))
                     rule = load_vehicle_speed_limit(cursor, SOURCE, {
                         'codusu': row['user_id'], 'placa': row['plate'], 'timestamp': row['observed_at'],
                     })
                     events.append(_speeding_event(cursor, row, rule))
                     if simulated_direction:
                         events.append(_simulated_turn_event(row))
+                elif row['historical_sample']:
+                    events.append(_historical_behavior(cursor, row))
                 for event in events:
                     if event is not None:
-                        result = correlate_episode(cursor, event)
+                        result = correlate_episode(
+                            cursor, event,
+                            historical_received_at=received_at if row['historical_sample'] else None,
+                        )
                         if result['status'] == 'ignored':
                             LOGGER.info('Posição Dirija Bem %s sem incidente: %s',
                                         row['position_id'], result['reason'])

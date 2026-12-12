@@ -154,6 +154,7 @@ export const incidentService = {
     severity?: IncidentSeverity;
     incident_type?: string;
     open_only?: boolean;
+    historical_only?: boolean;
     limit?: number;
     offset?: number;
   }) => apiClient.get<IncidentListResponse>('/incidents', { params: filters }),

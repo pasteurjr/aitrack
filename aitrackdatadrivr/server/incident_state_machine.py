@@ -8,6 +8,9 @@ class InvalidTransition(ValueError):
     pass
 
 
+HISTORICAL_RESOLUTION_CODE = 'late_telemetry'
+
+
 TRANSITIONS = {
     ('new', 'triage'): 'triage',
     ('triage', 'start_service'): 'in_progress',
@@ -83,6 +86,8 @@ def plan_transition(
         raise InvalidTransition('Dados da transição devem ser um objeto')
 
     command = command.strip()
+    if incident.get('resolution_code') == HISTORICAL_RESOLUTION_CODE:
+        raise InvalidTransition('Ocorrência histórica disponível para consulta')
     now = now or datetime.now()
     current_status = incident['status']
     target_status = current_status if command=='takeover' and current_status not in {'resolved','closed'} else TRANSITIONS.get((current_status, command))
@@ -115,6 +120,8 @@ def plan_transition(
         resolution_notes = str(payload.get('resolution_notes') or '').strip()
         if not resolution_code or len(resolution_notes) < 5:
             raise InvalidTransition('Resolver exige código e justificativa com pelo menos 5 caracteres')
+        if resolution_code == HISTORICAL_RESOLUTION_CODE:
+            raise InvalidTransition('Código reservado à ingestão de telemetria atrasada')
         if len(resolution_code) > 50:
             raise InvalidTransition('Código de resolução deve ter no máximo 50 caracteres')
         false_positive = bool(payload.get('false_positive', False))

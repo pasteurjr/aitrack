@@ -216,7 +216,7 @@ def _send_tracker(receiver, external_id, scenario, start):
         receiver.handle_request()
 
 
-def _send_dirijabem(patch, vehicle, external_id, scenario, start):
+def _send_dirijabem(patch, vehicle, external_id, scenario, start, *, offsets=None):
     from dirijabem_continuous_simulator import VirtualDriver
 
     driver = VirtualDriver(vehicle, external_id, profile='excellent')
@@ -231,8 +231,11 @@ def _send_dirijabem(patch, vehicle, external_id, scenario, start):
         scoped.setattr(driver.route_generator, 'inject_realistic_events', lambda values, **_: values)
         driver.start_new_trip()
         assert driver.current_codvia is not None
-        for index in range(len(points)):
-            assert driver.emit_next_point(observed_at=start + timedelta(seconds=index * scenario.step_seconds))
+        if offsets is None:
+            offsets = [index * scenario.step_seconds for index in range(len(points))]
+        assert len(offsets) == len(points)
+        for seconds in offsets:
+            assert driver.emit_next_point(observed_at=start + timedelta(seconds=seconds))
 
 
 def _metrics(rows):
@@ -317,6 +320,33 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
                        for item in outside_company.get('/api/detector-policies')['policies'])
         queue = supervisor.get('/api/incidents?limit=100')
         assert queue['total'] == len(queue['incidents'])
+        open_incidents = supervisor.get('/api/incidents?limit=100&open_only=true')['incidents']
+        historical = supervisor.get('/api/incidents?historical_only=true')['incidents']
+        assert len(historical) == 1
+        archived = historical[0]
+        assert archived['primary_source'] == 'dirijabem'
+        assert archived['incident_type'] == 'harsh_brake'
+        assert archived['status'] == 'closed' and archived['historical']
+        assert archived['sla_due_at'] is None and archived['sla_status'] == 'not_set'
+        assert archived['id'] not in {incident['id'] for incident in open_incidents}
+        now = datetime.now()
+        start = (now - timedelta(days=1)).date()
+        end = (now + timedelta(days=1)).date()
+        metrics = supervisor.get(f'/api/analytics/operations?from={start}&to={end}&timezone=UTC')
+        assert metrics['incident_count'] == len(open_incidents)
+        detail = supervisor.get(f"/api/incidents/{archived['id']}")['incident']
+        assert detail['timeline_total'] == 1 and detail['action_timeline_total'] == 0
+        assert detail['timeline'][0]['details']['delay_seconds'] > 480
+        assert detail['timeline'][0]['details']['received_at'] == archived['opened_at']
+        assert outside_company.get('/api/incidents?historical_only=true')['incidents'] == []
+        supervisor.post(f"/api/incidents/{archived['id']}/acknowledge", {
+            'expected_version': archived['version'], 'idempotency_key': 'r7-historical-ack',
+        }, 422)
+        supervisor.post('/api/internal-notifications', {
+            'incident_id': archived['id'], 'recipient_ref': 'operations',
+            'title': 'Teste de histórico', 'body': 'Ocorrência histórica no ensaio local',
+            'idempotency_key': 'r7-historical-notice', 'correlation_id': 'r7-historical-notice',
+        }, 400)
         before = {i['id']: i['event_count'] for i in queue['incidents']}
         assert dirijabem_geofence_ingestor.poll_once() == 0
         assert {i['id']: i['event_count'] for i in supervisor.get('/api/incidents?limit=100')['incidents']} == before
@@ -329,6 +359,9 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
             cursor.execute("SELECT COUNT(*) FROM monitoramento.source_position_receipts WHERE source_code='dirijabem'")
             assert cursor.fetchone()[0] == counts['dirijabem']
             cursor.execute('SELECT COUNT(*) FROM monitoramento.action_queue')
+            assert cursor.fetchone()[0] == 0
+            cursor.execute('SELECT COUNT(*) FROM monitoramento.agent_analysis_jobs WHERE incident_id=%s',
+                           (archived['id'],))
             assert cursor.fetchone()[0] == 0
             cursor.execute("""
                 SELECT s.vehicle_id,r.reason FROM monitoramento.geofence_crossing_reviews r
@@ -352,7 +385,7 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
             detections = [i for i in observed if i['incident_type'] == scenario.incident_type]
             detected = bool(detections)
             if scenario.control or scenario.speed_limit or scenario.name in {
-                'brake-sparse', 'accel-sparse', 'turn-at-speed', 'turn-sparse',
+                'brake-sparse', 'accel-sparse', 'turn-at-speed', 'turn-sparse', 'brake-delayed',
             }:
                 assert detected == scenario.expected, (source, scenario.name)
                 if detected:
@@ -370,7 +403,10 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
                 assert not detected, (source, scenario.name)
                 assert reviews[vehicle_id] == [expected_review], (source, scenario.name, reviews)
                 assert rendered_reviews[vehicle_id] == expected_review, (source, scenario.name)
+            historical_ids = [i['id'] for i in detections if i['historical']]
+            live_detection = any(not i['historical'] for i in detections)
             outcome = ('tp' if detected else 'fn') if scenario.expected else ('fp' if detected else 'tn')
+            live_outcome = ('tp' if live_detection else 'fn') if scenario.expected else ('fp' if live_detection else 'tn')
             rows.append({
                 'case_id': f'{source}:{scenario.name}', 'source': source,
                 'incident_type': scenario.incident_type, 'expected_event': scenario.expected,
@@ -382,17 +418,22 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
                 'geometry': scenario.geometry or None, 'scenario_speed_limit_kmh': scenario.speed_limit,
                 'delay_minutes': scenario.delay_minutes,
                 'incident_ids': [i['id'] for i in detections],
+                'historical_incident_ids': historical_ids,
+                'live_outcome': live_outcome,
                 'all_observed_incident_types': dict(Counter(i['incident_type'] for i in observed)),
                 'crossing_review_reasons': reviews.get(vehicle_id, []),
                 'outcome': outcome,
             })
 
         _write_evidence('deteccao', {
-            'schema_version': 'r7-detector-rehearsal.v1', 'case_count': len(rows),
+            'schema_version': 'r7-detector-rehearsal.v2', 'case_count': len(rows),
             'transport': {'tracker': 'Suntech TCP loopback', 'dirijabem': 'VirtualDriver e polling MariaDB'},
             'generated_at': datetime.now(timezone.utc).isoformat(), 'source_points': dict(counts),
             'dirijabem_points_on_second_poll': 0, 'automatic_incident_count': len(before),
+            'historical_incident_count': len(historical),
+            'live_incident_count': len(open_incidents),
             'external_deliveries': 0, 'metrics': _metrics(rows),
+            'live_metrics': _metrics([{**row, 'outcome': row['live_outcome']} for row in rows]),
             'by_source': {source: _metrics([row for row in rows if row['source'] == source])
                           for source in ('tracker', 'dirijabem')},
             'by_source_and_class': {
@@ -408,6 +449,56 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
     finally:
         behavioral_engine.reset_all()
         geofence_engine.clear_assignment_cache()
+
+
+def test_delayed_dirijabem_brake_uses_observation_order_and_survives_retry(r7, monkeypatch):
+    from server.dirijabem_geofence_ingestor import poll_once
+
+    db, app, password = r7
+    supervisor = Session(app, 'supervisor', password)
+    vehicle_id = 290
+    driver_id = _register_vehicle(db, 'dirijabem', vehicle_id)
+    archived_url = f'/api/incidents?vehicle_id={vehicle_id}&historical_only=true'
+    brake = Scenario('out-of-order', 'harsh_brake', True, 'Frenagem entregue após o próximo ponto.', (66, 30, 31))
+    now = datetime.now()
+    _send_dirijabem(monkeypatch, vehicle_id, driver_id, brake, now - timedelta(minutes=8),
+                   offsets=(0, 2, 1))
+    _send_dirijabem(monkeypatch, vehicle_id, driver_id, DELAYED_DIRIJABEM,
+                   now - timedelta(hours=25))
+    _send_dirijabem(monkeypatch, vehicle_id, driver_id, DELAYED_DIRIJABEM,
+                   now + timedelta(minutes=2))
+    assert poll_once() == 9
+    assert supervisor.get(f'/api/incidents?vehicle_id={vehicle_id}&open_only=true')['total'] == 0
+    incidents = supervisor.get(archived_url)['incidents']
+    assert len(incidents) == 1
+    incident = incidents[0]
+    context = incident['context_snapshot']
+    assert (context['speed_before'], context['speed_after'], context['elapsed_seconds']) == (66, 31, 1)
+
+    # Reprocessamento após falha entre persistir a evidência e gravar o recibo.
+    with db.connect() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            "DELETE FROM monitoramento.source_position_receipts WHERE source_code='dirijabem' "
+            "AND external_position_id=%s", (str(context['source_record_id']),),
+        )
+        assert cursor.rowcount == 1
+        connection.commit()
+    assert poll_once() == 1
+    assert poll_once() == 0
+    after = supervisor.get(f"/api/incidents/{incident['id']}")['incident']
+    assert after['version'] == incident['version'] and after['event_count'] == 1
+    assert after['timeline_total'] == 1 and after['sla_due_at'] is None
+    _write_evidence('frenagem-historica', {
+        'schema_version': 'dirijabem-late-brake.v1',
+        'source': 'dirijabem', 'out_of_order_observation_offsets_seconds': [0, 2, 1],
+        'before_kmh': context['speed_before'], 'after_kmh': context['speed_after'],
+        'braking_duration_seconds': context['elapsed_seconds'],
+        'observed_at': after['position_observed_at'], 'received_at': context['received_at'],
+        'delay_seconds': context['delay_seconds'], 'status': after['status'],
+        'historical': after['historical'], 'sla_due_at': after['sla_due_at'],
+        'evidence_entries_after_retry': after['event_count'], 'excluded_future_and_old_trips': 2,
+        'automatic_actions': after['action_timeline_total'],
+    })
 
 
 @contextmanager
@@ -464,6 +555,18 @@ def _check_detection_in_browser(app, password):
         limit_details.first.scroll_into_view_if_needed()
         if directory:
             page.screenshot(path=Path(directory) / 'incidentes-limite-operacional.png')
+        panel.get_by_role('button', name='Ocultar estado das cercas').click()
+        page.get_by_label('Estado', exact=True).select_option('historical')
+        expect(page.get_by_text('Histórico', exact=True)).to_be_visible()
+        page.get_by_role('button', name='Frenagem brusca detectada').click()
+        expect(page.get_by_text('Ocorrido em', exact=True)).to_be_visible()
+        expect(page.get_by_text('Recebido em', exact=True)).to_be_visible()
+        expect(page.get_by_text('Telemetria atrasada registrada no histórico', exact=True)).to_be_visible()
+        expect(page.get_by_text('Prazo do SLA', exact=True)).to_have_count(0)
+        expect(page.get_by_role('heading', name='Ações do operador')).to_have_count(0)
+        expect(page.get_by_role('heading', name='Ações automáticas (0)', exact=True)).to_be_visible()
+        if directory:
+            page.screenshot(path=Path(directory) / 'frenagem-historica.png')
 
 
 def _resolve_manual_miss_in_browser(app, password, incident):

@@ -24,6 +24,8 @@ export interface IncidentSummary {
   title: string;
   summary: string | null;
   status: IncidentStatus;
+  historical?: boolean;
+  position_observed_at?: string | null;
   severity: IncidentSeverity;
   risk_score: number | null;
   primary_source: IncidentSource;
