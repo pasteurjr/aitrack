@@ -75,7 +75,9 @@ REGISTRY = MetricsRegistry()
 logger = logging.getLogger('aitrack.http')
 
 
-def configure_json_logging(level=logging.INFO):
+def configure_json_logging(level=logging.WARNING):
+    # A rotina de posições e requisições usa métricas em memória.
+    # A saída padrão fica reservada a avisos e erros, sem criar arquivos.
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
     root = logging.getLogger()

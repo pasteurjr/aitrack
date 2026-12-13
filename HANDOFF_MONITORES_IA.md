@@ -1205,6 +1205,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-12 | Correção após 6/6 · Medição de bordas | Checkpoint `a8f83e9` | 40 casos adicionais, 168 posições persistidas, Tracker e Dirija Bem, círculo e polígono. Quatro acertos positivos, quatro falsos positivos, 16 falsos negativos, 16 acertos negativos. Vinte revisões visíveis. Próxima correção é a triagem persistida das evidências. Relatório `docs/VALIDACAO_BORDAS_CERCAS_2026-12-12.md`. |
 
+| 2026-12-13 | Correção operacional · Saída do backend | Checkpoint `0249350` | Removidas mensagens por posição, score, consulta de rota e ponto de replay. Logging padrão WARNING, sem criação de arquivo. Seis testes de observabilidade e integração dos simuladores aprovados. Backend reiniciado com /dev/null, API 5009 e socket 9000 ativos. |
+
 ---
 
 ## Apêndice A — Endpoints

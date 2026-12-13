@@ -793,7 +793,6 @@ class DirijabemReplayManager:
                             point = replay.get_next_point()
                             self._save_point(codusu, replay.codvia, point)
                             last_emission[codusu] = now
-                            print(f"[DIRIJABEM] User {codusu}: Emitted point {replay.current_index}/{len(replay.points)}")
                     else:
                         # Trip finished
                         self._finalize_trip(replay.codvia, replay.original_metrics)

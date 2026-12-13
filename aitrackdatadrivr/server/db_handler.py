@@ -123,7 +123,6 @@ def save_location(data, addr):
         cursor.execute(sql, (fk_veicod, lon, lat, timestamp, speed, altitude, orient_str))
         location_id = cursor.lastrowid
         conn.commit()
-        print(f"SUCESSO: Posição salva para o veículo FK_VEICOD={fk_veicod}.")
 
         # Leituras normalizadas são derivadas apenas de capacidades confirmadas.
         # Uma falha aqui não pode invalidar a posição Tracker já confirmada.
@@ -155,10 +154,6 @@ def save_location(data, addr):
 
             # Adiciona ao histórico e detecta eventos
             behavioral_engine.add_position(device_id_for_engine, position_data)
-
-            # Obtém score atual
-            current_score = behavioral_engine.get_vehicle_score(device_id_for_engine)
-            print(f"   └─ Behavioral Score: {current_score}/100")
 
         except Exception as behavioral_err:
             print(f"   └─ AVISO: Erro no behavioral engine: {behavioral_err}")

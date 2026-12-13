@@ -211,16 +211,13 @@ def get_user_route(codusu):
         """, (codusu,))
 
         active_trip = cursor.fetchone()
-        print(f"[API-ROUTE] User {codusu}: Active trip = {active_trip}")
 
         if not active_trip:
             cursor.close()
             conn.close()
-            print(f"[API-ROUTE] User {codusu}: No active trip found")
             return jsonify([])
 
         codvia = active_trip['CODVIA']
-        print(f"[API-ROUTE] User {codusu}: Fetching points for CODVIA={codvia}")
 
         cursor.execute("""
             SELECT
@@ -234,7 +231,6 @@ def get_user_route(codusu):
         """, (codvia,))
 
         points = cursor.fetchall()
-        print(f"[API-ROUTE] User {codusu}: Found {len(points)} points")
 
         cursor.close()
         conn.close()
@@ -250,9 +246,6 @@ def get_user_route(codusu):
                     "speed": float(point['speed']) if point['speed'] else 0.0
                 })
 
-        print(f"[API-ROUTE] User {codusu}: Returning {len(formatted_points)} formatted points")
-        if len(formatted_points) > 0:
-            print(f"[API-ROUTE] First point: lat={formatted_points[0]['lat']}, lon={formatted_points[0]['lon']}")
 
         return jsonify(formatted_points)
 

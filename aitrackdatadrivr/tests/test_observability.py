@@ -42,3 +42,30 @@ def test_technical_alert_schema_is_internal_and_tracks_recovery():
     assert 'technical_alert_history' in sql
     assert "'recovered'" in sql
     assert 'phone' not in sql.casefold() and 'recipient' not in sql.casefold()
+
+
+def test_default_http_observation_updates_metrics_without_routine_output(monkeypatch, capsys):
+    from flask import Flask
+    from server import observability
+
+    root = logging.getLogger()
+    previous_handlers, previous_level = root.handlers[:], root.level
+    registry = MetricsRegistry()
+    monkeypatch.setattr(observability, 'REGISTRY', registry)
+    app = Flask(__name__)
+    try:
+        root.handlers = []
+        observability.install_observability(app)
+        app.add_url_rule('/test', view_func=lambda: {'status': 'ok'})
+        assert app.test_client().get('/test').status_code == 200
+        assert capsys.readouterr().err == ''
+        assert registry.snapshot()['http_requests_total'][0]['count'] == 1
+        assert root.level == logging.WARNING
+        assert all(not isinstance(handler, logging.FileHandler) for handler in root.handlers)
+        logging.getLogger('aitrack.test').warning('Falha de teste identificada')
+        assert 'Falha de teste identificada' in capsys.readouterr().err
+    finally:
+        for handler in root.handlers:
+            handler.close()
+        root.handlers = previous_handlers
+        root.setLevel(previous_level)

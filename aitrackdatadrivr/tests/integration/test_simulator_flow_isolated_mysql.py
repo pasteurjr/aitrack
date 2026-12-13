@@ -133,7 +133,7 @@ def _check_browser(app, assets, evidence, expected_driver):
             thread.join(timeout=5)
 
 
-def test_tracker_and_dirijabem_feed_incidents_and_live_api(tmp_path, monkeypatch):
+def test_tracker_and_dirijabem_feed_incidents_and_live_api(tmp_path, monkeypatch, capsys):
     if not all(which(name) for name in ('mariadb-install-db', 'mariadbd', 'mariadb')):
         pytest.skip('binários MariaDB local indisponíveis')
     monkeypatch.chdir(PROJECT)
@@ -231,6 +231,10 @@ def test_tracker_and_dirijabem_feed_incidents_and_live_api(tmp_path, monkeypatch
                     ('dirijabem', 'geofence_violation'),
                 }
                 assert len(incidents) == 5
+                output = capsys.readouterr().out
+                assert 'SUCESSO: Posição salva' not in output
+                assert 'Behavioral Score:' not in output
+                assert '[API-ROUTE]' not in output
                 assert client.post('/api/auth/login', json={
                     'email': 'externa@ensaio.invalid', 'password': PASSWORD,
                 }).status_code == 200
