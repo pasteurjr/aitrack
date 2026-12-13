@@ -31,6 +31,8 @@ def required_permission(path, method):
         return 'incident.read' if method == 'GET' else 'incident.operate'
     if path.startswith('/api/internal-notifications'):
         return 'notification.operate' if method != 'GET' else 'incident.read'
+    if path.startswith('/api/geofences/crossing-reviews'):
+        return 'incident.operate' if method != 'GET' else 'incident.read'
     if path.startswith('/api/geofences'):
         return 'geofence.manage' if method != 'GET' else 'fleet.read'
     if path.startswith('/api/routes'):

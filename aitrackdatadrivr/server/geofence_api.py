@@ -456,3 +456,59 @@ def update_geofence_assignment_policy(reference: str, assignment_id: int):
         })
     except Exception as exc:
         return _assignment_error(exc)
+
+
+@geofence_bp.route('/crossing-reviews', methods=['GET'])
+def list_crossing_reviews():
+    from .geofence_review_db import list_reviews
+    try:
+        reviews = list_reviews(request.args.get('status', 'pending'), _bounded_int('limit', 100, 1, 200))
+        return jsonify({'schema_version': 'geofence-reviews.v1', 'reviews': reviews})
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+
+
+@geofence_bp.route('/crossing-reviews/<int:review_id>/decision', methods=['POST'])
+def decide_crossing_review(review_id):
+    from .geofence_review_db import ReviewConflict, decide_review
+    try:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise ValueError('Corpo JSON obrigatório')
+        result = decide_review(review_id, payload)
+        return jsonify({'review': result})
+    except ReviewConflict as error:
+        return jsonify({'error': str(error), 'code': 'REVIEW_VERSION_CONFLICT'}), 409
+    except LookupError as error:
+        return jsonify({'error': str(error)}), 404
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+
+
+@geofence_bp.route('/crossing-reviews/<int:review_id>/agents', methods=['GET'])
+def crossing_review_agents(review_id):
+    from .geofence_review_agents import review_and_agents
+    try:
+        _, configs = review_and_agents(review_id)
+        return jsonify({'agents': [
+            {'agent_key': item['agent_key'], 'display_name': item['display_name'],
+             'provider_code': item['provider_code'], 'model_code': item['model_code']}
+            for item in configs
+        ]})
+    except LookupError as error:
+        return jsonify({'error': str(error)}), 404
+
+
+@geofence_bp.route('/crossing-reviews/<int:review_id>/analyze', methods=['POST'])
+def analyze_crossing_review(review_id):
+    from .geofence_review_agents import analyze_review
+    try:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise ValueError('Corpo JSON obrigatório')
+        run = analyze_review(review_id, str(payload.get('agent_key') or ''))
+        return jsonify({'run': run})
+    except LookupError as error:
+        return jsonify({'error': str(error)}), 404
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400

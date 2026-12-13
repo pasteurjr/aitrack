@@ -14,7 +14,7 @@ CLASSIFICATIONS = {
 RISK_LEVELS = {'low', 'medium', 'high', 'critical'}
 EVIDENCE_SOURCES = {'tracker', 'dirijabem', 'fused', 'system', 'operator'}
 ACTION_TYPES = {
-    'monitor', 'contact_owner', 'send_message', 'call_owner', 'notify_operator',
+    'review_geofence', 'monitor', 'contact_owner', 'send_message', 'call_owner', 'notify_operator',
     'notify_authorities', 'request_vehicle_command',
 }
 PRIORITIES = {'low', 'normal', 'high', 'urgent'}

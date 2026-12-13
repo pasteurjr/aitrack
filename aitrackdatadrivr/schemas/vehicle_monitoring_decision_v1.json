@@ -45,7 +45,7 @@
         "type": "object", "additionalProperties": false,
         "required": ["type", "priority", "rationale", "requires_approval"],
         "properties": {
-          "type": {"enum": ["monitor", "contact_owner", "send_message", "call_owner", "notify_operator", "notify_authorities", "request_vehicle_command"]},
+          "type": {"enum": ["review_geofence", "monitor", "contact_owner", "send_message", "call_owner", "notify_operator", "notify_authorities", "request_vehicle_command"]},
           "priority": {"enum": ["low", "normal", "high", "urgent"]},
           "rationale": {"type": "string", "minLength": 5, "maxLength": 500},
           "requires_approval": {"type": "boolean"}

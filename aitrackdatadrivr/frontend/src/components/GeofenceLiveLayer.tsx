@@ -10,6 +10,8 @@ import type {
   LiveGeofence,
 } from '../types/geofence';
 import './GeofenceLiveLayer.css';
+import GeofenceReviewsPanel from './GeofenceReviewsPanel';
+import { useAuth } from './AuthGate';
 
 type LatLngTuple = [number, number];
 
@@ -113,6 +115,8 @@ const GeofenceShape: React.FC<{
 
 const GeofenceLiveLayer: React.FC = () => {
   const map = useMap();
+  const auth = useAuth();
+  const [reviewsOpen, setReviewsOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [geofences, setGeofences] = useState<LiveGeofence[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
@@ -154,6 +158,8 @@ const GeofenceLiveLayer: React.FC = () => {
 
   const panel = (
     <div className="geofence-live-control" ref={panelRef}>
+      {reviewsOpen && <GeofenceReviewsPanel onClose={() => setReviewsOpen(false)}
+        onChanged={() => { void loadSnapshot(true); }} />}
       {!open ? (
         <button type="button" className="geofence-live-launcher" onClick={() => setOpen(true)}>
           Cercas ({geofences.length}){totals.violations ? ` · ${totals.violations} violação(ões)` : ''}
@@ -161,6 +167,8 @@ const GeofenceLiveLayer: React.FC = () => {
       ) : (
         <section className="geofence-live-panel" aria-label="Estado ao vivo das cercas" aria-live="polite">
           <header>
+            {auth?.permissions.includes('incident.read') && <button type="button"
+              onClick={() => setReviewsOpen(true)}>Revisões de cerca</button>}
             <div><strong>Cercas ao vivo</strong><small>{geofences.length} exibida(s) · atualização a cada 5 s</small></div>
             <button type="button" aria-label="Ocultar estado das cercas" onClick={() => setOpen(false)}>×</button>
           </header>

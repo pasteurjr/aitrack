@@ -12,6 +12,24 @@ class SimulationRulesProvider:
     provider_code = LOCAL_PROVIDER
 
     def generate_decision(self, request):
+        if review := request.context.get('crossing_review'):
+            decision = {
+                'schema_version': SCHEMA_VERSION, 'classification': 'insufficient_evidence',
+                'confidence': 0.5,
+                'summary': 'A evidência de cerca exige confirmação por contexto adicional.',
+                'risk': {'level': 'medium', 'score': 50,
+                         'rationale': 'GPS e velocidade isolados admitem erro e saída real.'},
+                'evidence': [{'source': review['source_code'], 'type': 'geofence_crossing_review',
+                              'ref': str(review['id']), 'summary': 'Cruzamento incerto persistido na fonte.'}],
+                'proposed_actions': [],
+                'human_review': {'required': True, 'reason': 'Revisão humana aguardando comprovação adicional.'},
+            }
+            canonical, digest = canonical_decision(decision)
+            return DecisionResult(
+                provider=LOCAL_PROVIDER, model=LOCAL_MODEL, provider_request_id=None,
+                decision=decision, canonical_json=canonical, decision_sha256=digest,
+                input_tokens=0, output_tokens=0, cost_usd=0,
+            )
         incident = request.input
         snapshot = request.context.get('incident_snapshot') or {}
         severity = incident['severity']

@@ -139,15 +139,15 @@ def inconsistent_movement(
 
 
 def _write_crossing_review(cursor, state_id, geometry_version_id, source, reason,
-                           observed_at, received_at, latitude, longitude, distance):
+                           observed_at, received_at, latitude, longitude, distance, rule_applied):
     cursor.execute("""
         INSERT INTO monitoramento.geofence_crossing_reviews
             (state_id,geometry_version_id,source_code,reason,observed_at,received_at,
-             latitude,longitude,signed_distance_m)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+             latitude,longitude,signed_distance_m,rule_applied)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         ON DUPLICATE KEY UPDATE id=id
     """, (state_id, geometry_version_id, source, reason, observed_at, received_at,
-          latitude, longitude, distance))
+          latitude, longitude, distance, rule_applied))
 
 
 def _schedule_time(value) -> datetime_time:
@@ -495,7 +495,7 @@ def _store_observation(
         if active_now and notify_violation:
             _write_crossing_review(
                 cursor, current['id'], assignment['geometry_version_id'], source, 'inconsistent_movement',
-                observed_at, received_at, latitude, longitude, distance,
+                observed_at, received_at, latitude, longitude, distance, assignment['regra'],
             )
         candidate = None
     elif (0 < elapsed <= MAX_MOVEMENT_INTERVAL_SECONDS and not suspect and active_now and notify_violation
@@ -506,7 +506,7 @@ def _store_observation(
         _write_crossing_review(
             cursor, current['id'], assignment['geometry_version_id'], source, 'unconfirmed_crossing',
             previous_observation, received_at, current['last_latitude'], current['last_longitude'],
-            current['last_signed_distance_m'],
+            current['last_signed_distance_m'], assignment['regra'],
         )
     pending_state = current['pending_state'] if same_source and same_geometry else None
     pending_samples = int(current['pending_samples']) if pending_state else 0

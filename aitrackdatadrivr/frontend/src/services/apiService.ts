@@ -374,6 +374,21 @@ export const reportService = {
 // ==================== Geofence Services ====================
 
 export const geofenceService = {
+  getCrossingReviews: (status = 'pending') =>
+    apiClient.get<{ reviews: import('../types/geofence').CrossingReview[] }>(
+      '/geofences/crossing-reviews', { params: { status } }),
+  decideCrossingReview: (id: number, body: {
+    outcome: 'confirmed' | 'discarded'; reason: string; expected_version: number; idempotency_key: string;
+  }) => apiClient.post<{ review: import('../types/geofence').CrossingReview }>(
+    `/geofences/crossing-reviews/${id}/decision`, body),
+  getReviewAgents: (id: number) => apiClient.get<{ agents: {
+    agent_key: string; display_name: string; provider_code: string; model_code: string;
+  }[] }>(`/geofences/crossing-reviews/${id}/agents`),
+  analyzeCrossingReview: (id: number, agent_key: string) =>
+    apiClient.post<{ run: { provider_code: string; model_code: string; decision?: {
+      value: { summary: string }; authorization?: { execution_mode: string };
+    } } }>(`/geofences/crossing-reviews/${id}/analyze`, { agent_key }),
+
   getAll: (params?: { status?: string; regra?: string; search?: string; limit?: number }) =>
     apiClient.get<GeofenceListResponse>('/geofences', { params }),
 

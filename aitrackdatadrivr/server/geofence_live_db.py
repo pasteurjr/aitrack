@@ -45,6 +45,7 @@ ASSIGNMENT_STATE_SELECT = """
               SELECT r.id FROM monitoramento.geofence_crossing_reviews r
                WHERE r.state_id=s.id AND r.source_code=s.last_source
                  AND r.geometry_version_id=s.last_geometry_version_id
+                 AND r.status='pending'
                  AND (s.last_transition_at IS NULL OR r.received_at>s.last_transition_at)
                ORDER BY r.id DESC LIMIT 1
            )

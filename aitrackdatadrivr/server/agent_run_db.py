@@ -336,6 +336,8 @@ def finish_run(public_id: str, payload: Dict) -> Dict:
                 [(decision_id,item['ordinal'],item['source_code'],item['evidence_type'],
                   item['evidence_ref'],item['summary'],item['observed_at'],item['content_sha256'])
                  for item in provenance['evidence']])
+            from .geofence_review_agents import apply_review_decision
+            apply_review_decision(cursor, conn, run, decision, authorization)
             simulated=[]
             for action,authorized in zip(decision['proposed_actions'],authorization['actions']):
                 if authorized['disposition']=='simulated':

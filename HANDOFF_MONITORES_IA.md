@@ -1207,6 +1207,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-13 | Correção operacional · Saída do backend | Checkpoint `0249350` | Removidas mensagens por posição, score, consulta de rota e ponto de replay. Logging padrão WARNING, sem criação de arquivo. Seis testes de observabilidade e integração dos simuladores aprovados. Backend reiniciado com /dev/null, API 5009 e socket 9000 ativos. |
 
+| 2026-12-13 | Correção após 6/6 · Triagem de cerca | Checkpoint 424bae8 | Decisões humanas e agentes compartilham revisão versionada. Concorrência, idempotência e escopo comprovados. Worker analisa revisões habilitadas pela política. Regras locais e aplicação com provedor controlado validados, LLM externo real pendente. 631 backend e 104 frontend aprovados. Migration 070 aplicada após backup. Relatório docs/VALIDACAO_TRIAGEM_CERCAS_2026-12-13.md. Reinício final bloqueado por timeout no MySQL, frontend 3003 disponível. |
+
 ---
 
 ## Apêndice A — Endpoints

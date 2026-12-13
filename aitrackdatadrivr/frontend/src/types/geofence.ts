@@ -179,3 +179,22 @@ export interface UpdateGeofenceAssignmentBody {
   }>;
   operator: { id: string; name: string };
 }
+
+export interface CrossingReview {
+  latitude: number;
+  longitude: number;
+  signed_distance_m: number;
+  received_at: string;
+  geometry_version_id: number;
+  id: number;
+  version: number;
+  fence_name: string;
+  source_code: string;
+  placa: string | null;
+  status: 'pending' | 'confirmed' | 'discarded';
+  reason: string;
+  observed_at: string;
+  incident_id: number | null;
+  decision_reason: string | null;
+  decided_name: string | null;
+}

@@ -121,7 +121,7 @@ def r7(tmp_path_factory):
             patch.setenv(f'AITRACK_{setting}_MODE', 'simulation')
         patch.setenv('AITRACK_COOKIE_SECURE', 'false')
         db.sql(BASE_SCHEMA.encode())
-        for number in (3, 6, *range(10, 70)):
+        for number in (3, 6, *range(10, 71)):
             migration, = (PROJECT / 'migrations').glob(f'{number:03}_*.sql')
             db.sql((b'USE tracker;\n' if number == 3 else b'') + migration.read_bytes())
         db.sql(SEED.encode())
@@ -969,7 +969,7 @@ def test_restore_three_databases_and_reopen_authenticated_application(r7, tmp_pa
     _write_evidence('restauro-tres-bases', {
         'schema_version': 'r7-three-database-restore.v1',
         'generated_at': datetime.now(timezone.utc).isoformat(),
-        'database_schemas': schemas, 'migration_max': 69, 'backup_bytes': len(backup),
+        'database_schemas': schemas, 'migration_max': 70, 'backup_bytes': len(backup),
         'backup_sha256': hashlib.sha256(backup).hexdigest(),
         'compared_snapshots': list(queries), 'snapshots_match': True,
         'seconds_to_authenticated_read': round(recovered_seconds, 3),
@@ -1101,3 +1101,204 @@ def test_geofence_boundary_cases_with_both_persisted_simulators(r7, monkeypatch)
     finally:
         behavioral_engine.reset_all()
         geofence_engine.clear_assignment_cache()
+
+
+def test_crossing_review_decisions_and_agents(r7):
+    from server.agent_config_db import create_configuration, activate_configuration
+    from server.agent_autonomy import add_autonomy_policy
+    from server.geofence_review_agents import process_pending_reviews
+
+    db, app, password = r7
+    supervisor = Session(app, 'supervisor', password)
+    op1, op2 = Session(app, 'op1', password), Session(app, 'op2', password)
+    from server.auth_service import create_user
+    create_user('review-outside@homologacao.invalid', 'Operador externo', password, 'externa', 'operator')
+    outsider = Session(app, 'review-outside', password)
+    pending = supervisor.get('/api/geofences/crossing-reviews')['reviews']
+    by_vehicle = {row['vehicle_id']: row for row in pending}
+    target = by_vehicle[402]
+    body = {'outcome': 'confirmed', 'reason': 'Saída física confirmada pelo roteiro operacional.',
+            'expected_version': target['version'], 'idempotency_key': 'review-confirm'}
+    barrier = Barrier(2)
+
+    def decide(session, key):
+        barrier.wait(timeout=10)
+        token = session.client.get_cookie('aitrack_csrf')
+        return session.client.post(f"/api/geofences/crossing-reviews/{target['id']}/decision",
+            json={**body, 'idempotency_key': key}, headers={'X-CSRF-Token': token.value})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(decide, op1, 'review-op1-confirm')
+        second = executor.submit(decide, op2, 'review-op2-confirm')
+        responses = [first.result(), second.result()]
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    winner = next(response.get_json()['review'] for response in responses if response.status_code == 200)
+    session = op1 if winner['decision_key'] == 'review-op1-confirm' else op2
+    replay = session.post(f"/api/geofences/crossing-reviews/{target['id']}/decision",
+        {**body, 'idempotency_key': winner['decision_key']}, 200)['review']
+    assert replay['idempotent_replay'] and replay['incident_id'] == winner['incident_id']
+    assert winner['decided_type'] == 'human' and winner['decided_name'].startswith('Ensaio op')
+    detail = supervisor.get(f"/api/incidents/{winner['incident_id']}")['incident']
+    assert detail['event_count'] == 1
+    assert len([e for e in detail['timeline'] if e['entry_type'] == 'crossing_review_decided']) == 1
+    outsider.post(f"/api/geofences/crossing-reviews/{target['id']}/decision", body, 404)
+    assert outsider.get('/api/geofences/crossing-reviews')['reviews'] == []
+    noise = by_vehicle[405]
+    discarded = op1.post(f"/api/geofences/crossing-reviews/{noise['id']}/decision", {
+        'outcome': 'discarded', 'reason': 'Erro de GPS confirmado no roteiro sintético.',
+        'expected_version': noise['version'], 'idempotency_key': 'review-noise-discard',
+    }, 200)['review']
+    assert discarded['incident_id'] is None and discarded['status'] == 'discarded'
+    live = supervisor.get('/api/geofences/live-state')['geofences']
+    states = {t['subject_id']: t for fence in live for t in fence['targets']}
+    assert states[402]['crossing_review'] is None and states[405]['crossing_review'] is None
+    assert states[402]['stable_state'] == 'inside'
+    with db.connect() as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT COUNT(*) FROM monitoramento.audit_events "
+                       "WHERE resource_type='geofence_review' AND resource_public_id=%s",
+                       (str(target['id']),))
+        assert cursor.fetchone()[0] == 1
+
+    with db.connect() as conn, conn.cursor() as cursor:
+        cursor.execute("INSERT INTO monitoramento.monitores(id,nome,tenant_id) VALUES (500,'Revisor de cercas',42)")
+        cursor.execute("""INSERT INTO monitoramento.monitor_targets
+            (monitor_id,target_type,vehicle_id,fonte_codigo) VALUES
+            (500,'vehicle',404,'tracker')""")
+        cursor.execute("""INSERT INTO monitoramento.monitor_targets
+            (monitor_id,target_type,driver_id,fonte_codigo) VALUES
+            (500,'driver',9424,'dirijabem')""")
+        cursor.execute("""INSERT INTO monitoramento.agent_definitions
+            (id,tenant_id,agent_key,display_name,monitor_id)
+            VALUES (500,42,'review-local','Revisor de cercas simulado',500)""")
+        conn.commit()
+    config = create_configuration({
+        'agent_key': 'review-local', 'objective': 'Analisar evidências de saída de cerca.',
+        'instructions': 'Avalie a incerteza dos sinais e peça revisão quando faltar comprovação.',
+        'provider_code': 'simulation-rules', 'model_code': 'rules-v1', 'created_by': 'ensaio',
+        'change_reason': 'Verificar o fluxo de revisão de cerca', 'decision_policy': {'temperature': 0},
+        'limits': {'timeout_seconds': 5, 'max_context_events': 10, 'max_actions_per_run': 1},
+    })
+    add_autonomy_policy(config['id'], {
+        'autonomy_level': 'execute', 'max_autonomous_risk': 'medium',
+        'allowed_autonomous_actions': ['review_geofence'], 'execution_mode': 'simulation',
+    }, 'ensaio', 'Triagem restrita à simulação')
+    activate_configuration(config['id'], 'ensaio', 'Ativar revisão simulada')
+    review = by_vehicle[404]
+    run = op1.post(f"/api/geofences/crossing-reviews/{review['id']}/analyze",
+                   {'agent_key': 'review-local'}, 200)['run']
+    assert run['status'] == 'succeeded' and run['provider_code'] == 'simulation-rules'
+    assert run['decision']['classification'] == 'insufficient_evidence'
+    assert run['decision']['authorization']['human_review_required']
+    repeat = op1.post(f"/api/geofences/crossing-reviews/{review['id']}/analyze",
+                      {'agent_key': 'review-local'}, 200)['run']
+    assert repeat['public_id'] == run['public_id']
+    op1.post(f"/api/geofences/crossing-reviews/{by_vehicle[403]['id']}/analyze",
+             {'agent_key': 'review-local'}, 400)
+    process_pending_reviews()
+    process_pending_reviews()
+    with db.connect() as conn, conn.cursor() as cursor:
+        cursor.execute('SELECT COUNT(*) FROM monitoramento.agent_runs WHERE config_version_id=%s', (config['id'],))
+        assert cursor.fetchone()[0] == 2
+    _write_evidence('triagem-revisoes', {
+        'schema_version': 'crossing-review-triage.v1', 'concurrent_http_statuses': [200, 409],
+        'confirmed_incident_id': winner['incident_id'], 'confirmed_actor_type': winner['decided_type'],
+        'idempotent_replay': replay['idempotent_replay'], 'discarded_incident_id': None,
+        'agent_provider': run['provider_code'], 'agent_model': run['model_code'],
+        'agent_classification': run['decision']['classification'],
+        'human_review_required': True, 'autonomous_external_actions': 0, 'agent_runs': 2,
+    })
+    if os.getenv('AITRACK_R7_FRONTEND_DIST'):
+        from playwright.sync_api import expect
+        with _r7_browser(app, password) as page:
+            page.get_by_role('button', name='Revisões de cerca', exact=True).click()
+            dialog = page.get_by_role('dialog', name='Revisões de cerca')
+            dialog.get_by_role('button', name=f"Revisão #{by_vehicle[415]['id']} ·", exact=False).click()
+            dialog.get_by_label('Motivo da decisão').fill('GPS deslocado conforme o roteiro sintético de validação.')
+            dialog.get_by_role('button', name='Descartar evidência', exact=True).click()
+            expect(dialog.get_by_text('GPS deslocado conforme o roteiro sintético de validação.', exact=True)).to_be_visible()
+            dialog.get_by_role('button', name=f"Revisão #{review['id']} ·", exact=False).click()
+            dialog.get_by_label('Agente para análise').select_option('review-local')
+            dialog.get_by_role('button', name='Analisar com agente', exact=True).click()
+            analysis = dialog.get_by_role('status').filter(has_text='simulation-rules / rules-v1')
+            expect(analysis).to_be_visible()
+            analysis.scroll_into_view_if_needed()
+            if directory := os.getenv('AITRACK_R7_EVIDENCE'):
+                page.screenshot(path=Path(directory) / 'triagem-analise-agente.png')
+            dialog.get_by_label('Estado da revisão').select_option('confirmed')
+            dialog.get_by_role('button', name=f"Revisão #{target['id']} ·", exact=False).click()
+            expect(dialog.get_by_text(f"Incidente #{winner['incident_id']}", exact=True)).to_be_visible()
+            if directory := os.getenv('AITRACK_R7_EVIDENCE'):
+                page.screenshot(path=Path(directory) / 'triagem-revisoes.png')
+
+
+def test_agent_review_application_obeys_policy_and_records_agent_actor(r7, monkeypatch):
+    from server import geofence_review_agents
+    from server.agent_config_db import create_configuration, activate_configuration
+    from server.agent_autonomy import add_autonomy_policy
+    from server.ai_provider import DecisionResult
+    from server.agent_decision_schema import canonical_decision
+
+    db, app, password = r7
+    supervisor = Session(app, 'supervisor', password)
+    pending = supervisor.get('/api/geofences/crossing-reviews')['reviews']
+    review = next(row for row in pending if row['vehicle_id'] == 424)
+    config = create_configuration({
+        'agent_key': 'review-local', 'objective': 'Validar a autorização da triagem de cercas.',
+        'instructions': 'Use a evidência persistida para validar a ação na base isolada.',
+        'provider_code': 'openai', 'model_code': 'isolated-provider-harness', 'created_by': 'ensaio',
+        'change_reason': 'Exercitar a aplicação da autorização sem acesso externo',
+        'decision_policy': {'temperature': 0},
+        'limits': {'timeout_seconds': 5, 'max_context_events': 10, 'max_actions_per_run': 1},
+    })
+    add_autonomy_policy(config['id'], {
+        'autonomy_level': 'execute', 'max_autonomous_risk': 'medium',
+        'allowed_autonomous_actions': ['review_geofence'], 'execution_mode': 'live',
+    }, 'ensaio', 'Exercício somente em MariaDB descartável')
+    activate_configuration(config['id'], 'ensaio', 'Ativar provedor do harness')
+    requests = []
+
+    class ProviderHarness:
+        def generate_decision(self, request):
+            requests.append(request)
+            assert request.context['crossing_review']['id'] == review['id']
+            decision = {
+                'schema_version': 'vehicle-monitoring-decision.v1',
+                'classification': 'confirmed_incident', 'confidence': 0.9,
+                'summary': 'Saída confirmada pela comprovação adicional do roteiro isolado.',
+                'risk': {'level': 'medium', 'score': 50, 'rationale': 'Gabarito físico conhecido do ensaio.'},
+                'evidence': [{'source': 'dirijabem', 'type': 'geofence_crossing_review',
+                              'ref': str(review['id']), 'summary': 'Revisão persistida para o veículo do ensaio.'}],
+                'proposed_actions': [{'type': 'review_geofence', 'priority': 'normal',
+                                     'rationale': 'Confirmar a evidência do roteiro.', 'requires_approval': False}],
+                'human_review': {'required': False, 'reason': 'Comprovação fornecida pelo roteiro de teste.'},
+            }
+            canonical, digest = canonical_decision(decision)
+            return DecisionResult('openai', request.model, None, decision, canonical, digest, 0, 0)
+
+    monkeypatch.setattr(geofence_review_agents, 'create_provider', lambda code: ProviderHarness())
+    # A primeira análise é bloqueada pelo modo global de simulação, mesmo
+    # quando a versão cadastrada pede execução live.
+    with pytest.raises(ValueError, match='ambiente operacional'):
+        geofence_review_agents.analyze_review(review['id'], 'review-local', tenant_id=42)
+    assert next(row for row in supervisor.get('/api/geofences/crossing-reviews')['reviews']
+                if row['id'] == review['id'])['status'] == 'pending'
+    monkeypatch.setattr(geofence_review_agents, 'build_runtime_environment', lambda: {'mode': 'production'})
+    run = geofence_review_agents.analyze_review(review['id'], 'review-local', tenant_id=42)
+    assert run['status'] == 'succeeded'
+    confirmed = next(row for row in supervisor.get('/api/geofences/crossing-reviews?status=confirmed')['reviews']
+                     if row['id'] == review['id'])
+    assert confirmed['decided_type'] == 'agent' and confirmed['decided_by'] == 'review-local'
+    assert confirmed['agent_run_id'] == run['id'] and confirmed['incident_id']
+    repeated = geofence_review_agents.analyze_review(review['id'], 'review-local', tenant_id=42)
+    assert repeated['public_id'] == run['public_id'] and len(requests) == 2
+    detail = supervisor.get(f"/api/incidents/{confirmed['incident_id']}")['incident']
+    assert any(row['actor_type'] == 'agent' and row['entry_type'] == 'crossing_review_decided'
+               for row in detail['timeline'])
+    _write_evidence('triagem-agente-autorizacao', {
+        'schema_version': 'crossing-review-agent-authorization.v1',
+        'provider_transport': 'isolated in-process harness', 'external_llm_called': False,
+        'global_simulation_blocked_live_policy': True, 'retry_after_block_succeeded': True,
+        'actor_type': confirmed['decided_type'], 'agent_run_id': run['id'],
+        'incident_id': confirmed['incident_id'], 'repeated_run_id': repeated['id'],
+        'external_actions': 0,
+    })

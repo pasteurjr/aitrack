@@ -11,6 +11,7 @@ from server.offline_detector import run_forever as run_offline_detector
 from server.device_command_db import run_timeout_worker
 from server.action_retry_db import run_retry_worker
 from server.agent_analysis_worker import run_agent_analysis
+from server.geofence_review_agents import run_forever as run_review_agents
 from server.agent_dispatch import simulation_enabled
 from dirijabem_simulator import get_replay_manager
 
@@ -67,6 +68,7 @@ if __name__ == "__main__":
     print("Iniciando todos os serviços AITrack + Dirijabem...")
 
     # Inicia as threads
+    Thread(target=run_review_agents, daemon=True, name="geofence-review-agents").start()
     socket_thread.start()
     api_thread.start()
     dirijabem_thread.start()

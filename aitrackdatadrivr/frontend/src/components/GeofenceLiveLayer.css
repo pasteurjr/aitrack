@@ -125,3 +125,42 @@
 .geofence-live-popup { display: grid; gap: 4px; min-width: 240px; }
 .geofence-live-popup > span { font-size: 12px; }
 .geofence-live-popup > div { display: grid; gap: 2px; margin-top: 5px; padding-top: 5px; border-top: 1px solid #cbd5e1; font-size: 11px; }
+
+.geofence-reviews-panel {
+  position: fixed;
+  top: 75px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(520px, 90vw);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 16px;
+  background: #0f172a;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  color: #f1f5f9;
+  z-index: 1600;
+}
+.geofence-reviews-panel header { display: flex; align-items: center; gap: 12px; }
+.geofence-reviews-panel h2 { font-size: 18px; }
+.geofence-reviews-panel label { display: grid; gap: 6px; margin: 12px 0; }
+.geofence-reviews-panel textarea { min-height: 70px; }
+.geofence-reviews-panel button { margin: 4px; padding: 7px; cursor: pointer; }
+.geofence-reviews-panel li { margin: 5px 0; }
+
+.geofence-reviews-panel button,
+.geofence-reviews-panel select,
+.geofence-reviews-panel textarea {
+  background: #1e293b;
+  color: #f1f5f9;
+  border: 1px solid #64748b;
+  border-radius: 5px;
+  font: inherit;
+}
+.geofence-reviews-panel button:disabled { opacity: .5; cursor: default; }
+.geofence-reviews-panel button:focus-visible,
+.geofence-reviews-panel select:focus-visible,
+.geofence-reviews-panel textarea:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+.geofence-reviews-panel ul { max-height: 180px; overflow-y: auto; padding-left: 20px; }
+.geofence-reviews-panel h3 { font-size: 18px; }
+.geofence-reviews-panel select, .geofence-reviews-panel textarea { padding: 8px; width: 100%; }
