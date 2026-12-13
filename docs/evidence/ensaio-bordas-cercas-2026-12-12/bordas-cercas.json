@@ -1,0 +1,1791 @@
+{
+  "schema_version": "geofence-boundary-rehearsal.v1",
+  "generated_at": "2026-12-13T01:36:54.783004+00:00",
+  "case_count": 40,
+  "source_points": {
+    "tracker": 84,
+    "dirijabem": 84
+  },
+  "metrics": {
+    "tp": 4,
+    "fp": 4,
+    "fn": 16,
+    "tn": 16,
+    "fpr": 0.2,
+    "fpr_ci95": [
+      0.0807,
+      0.416
+    ],
+    "fnr": 0.8,
+    "fnr_ci95": [
+      0.584,
+      0.9193
+    ]
+  },
+  "by_source_and_geometry": {
+    "tracker:circle": {
+      "tp": 1,
+      "fp": 1,
+      "fn": 4,
+      "tn": 4,
+      "fpr": 0.2,
+      "fpr_ci95": [
+        0.0362,
+        0.6245
+      ],
+      "fnr": 0.8,
+      "fnr_ci95": [
+        0.3755,
+        0.9638
+      ]
+    },
+    "tracker:polygon": {
+      "tp": 1,
+      "fp": 1,
+      "fn": 4,
+      "tn": 4,
+      "fpr": 0.2,
+      "fpr_ci95": [
+        0.0362,
+        0.6245
+      ],
+      "fnr": 0.8,
+      "fnr_ci95": [
+        0.3755,
+        0.9638
+      ]
+    },
+    "dirijabem:circle": {
+      "tp": 1,
+      "fp": 1,
+      "fn": 4,
+      "tn": 4,
+      "fpr": 0.2,
+      "fpr_ci95": [
+        0.0362,
+        0.6245
+      ],
+      "fnr": 0.8,
+      "fnr_ci95": [
+        0.3755,
+        0.9638
+      ]
+    },
+    "dirijabem:polygon": {
+      "tp": 1,
+      "fp": 1,
+      "fn": 4,
+      "tn": 4,
+      "fpr": 0.2,
+      "fpr_ci95": [
+        0.0362,
+        0.6245
+      ],
+      "fnr": 0.8,
+      "fnr_ci95": [
+        0.3755,
+        0.9638
+      ]
+    }
+  },
+  "review_count": 20,
+  "external_deliveries": 0,
+  "cases": [
+    {
+      "case_id": "tracker:circle:inside",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 400,
+      "expected_event": false,
+      "offsets_m": [
+        -70,
+        -60,
+        -50,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63104362421538,
+          -23.5505
+        ],
+        [
+          -46.6309455209204,
+          -23.5505
+        ],
+        [
+          -46.63084741762542,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:circle:edge-noise",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 401,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        -5,
+        5,
+        -5,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63040595279799,
+          -23.5505
+        ],
+        [
+          -46.630307849503005,
+          -23.5505
+        ],
+        [
+          -46.63040595279799,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:circle:brief-slow",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 402,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 10,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "tracker:circle:brief-fast",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 403,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "tracker:circle:brief-plausible",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 404,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "tracker:circle:noise-matched-brief",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 405,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:circle:sustained-exit",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 406,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        28
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -40.458,
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:circle:persistent-gps-bias",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 407,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        29
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -40.458,
+      "outcome": "fp"
+    },
+    {
+      "case_id": "tracker:circle:large-gps-jump",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 408,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        180,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.6285910418408,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 10,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:circle:exit-in-neutral-band",
+      "source": "tracker",
+      "geometry": "circle",
+      "vehicle_id": 409,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        -10,
+        10,
+        -10,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63045500444548,
+          -23.5505
+        ],
+        [
+          -46.63025879785552,
+          -23.5505
+        ],
+        [
+          -46.63045500444548,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.07,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "tracker:polygon:inside",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 410,
+      "expected_event": false,
+      "offsets_m": [
+        -70,
+        -60,
+        -50,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63098672306488,
+          -23.5505
+        ],
+        [
+          -46.6308886197699,
+          -23.5505
+        ],
+        [
+          -46.63079051647492,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:polygon:edge-noise",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 411,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        -5,
+        5,
+        -5,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63034905164749,
+          -23.5505
+        ],
+        [
+          -46.630250948352504,
+          -23.5505
+        ],
+        [
+          -46.63034905164749,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:polygon:brief-slow",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 412,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 10,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "tracker:polygon:brief-fast",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 413,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "tracker:polygon:brief-plausible",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 414,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "tracker:polygon:noise-matched-brief",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 415,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:polygon:sustained-exit",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 416,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        30
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -39.754,
+      "outcome": "tp"
+    },
+    {
+      "case_id": "tracker:polygon:persistent-gps-bias",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 417,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        31
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -39.754,
+      "outcome": "fp"
+    },
+    {
+      "case_id": "tracker:polygon:large-gps-jump",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 418,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        180,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.6285341406903,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 10,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "tracker:polygon:exit-in-neutral-band",
+      "source": "tracker",
+      "geometry": "polygon",
+      "vehicle_id": 419,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        -10,
+        10,
+        -10,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63039810329498,
+          -23.5505
+        ],
+        [
+          -46.63020189670502,
+          -23.5505
+        ],
+        [
+          -46.63039810329498,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 39.754,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:circle:inside",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 420,
+      "expected_event": false,
+      "offsets_m": [
+        -70,
+        -60,
+        -50,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63104362421538,
+          -23.5505
+        ],
+        [
+          -46.6309455209204,
+          -23.5505
+        ],
+        [
+          -46.63084741762542,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:circle:edge-noise",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 421,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        -5,
+        5,
+        -5,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63040595279799,
+          -23.5505
+        ],
+        [
+          -46.630307849503005,
+          -23.5505
+        ],
+        [
+          -46.63040595279799,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:circle:brief-slow",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 422,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 10,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:circle:brief-fast",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 423,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:circle:brief-plausible",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 424,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:circle:noise-matched-brief",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 425,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:circle:sustained-exit",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 426,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        32
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -40.0,
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:circle:persistent-gps-bias",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 427,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ],
+        [
+          -46.62996448797057,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        33
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -40.0,
+      "outcome": "fp"
+    },
+    {
+      "case_id": "dirijabem:circle:large-gps-jump",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 428,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        180,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.6285910418408,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 10,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:circle:exit-in-neutral-band",
+      "source": "dirijabem",
+      "geometry": "circle",
+      "vehicle_id": 429,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        -10,
+        10,
+        -10,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63074931433043,
+          -23.5505
+        ],
+        [
+          -46.63045500444548,
+          -23.5505
+        ],
+        [
+          -46.63025879785552,
+          -23.5505
+        ],
+        [
+          -46.63045500444548,
+          -23.5505
+        ],
+        [
+          -46.63074931433043,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:polygon:inside",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 430,
+      "expected_event": false,
+      "offsets_m": [
+        -70,
+        -60,
+        -50,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63098672306488,
+          -23.5505
+        ],
+        [
+          -46.6308886197699,
+          -23.5505
+        ],
+        [
+          -46.63079051647492,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:polygon:edge-noise",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 431,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        -5,
+        5,
+        -5,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63034905164749,
+          -23.5505
+        ],
+        [
+          -46.630250948352504,
+          -23.5505
+        ],
+        [
+          -46.63034905164749,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:polygon:brief-slow",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 432,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 10,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:polygon:brief-fast",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 433,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 33,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:polygon:brief-plausible",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 434,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    },
+    {
+      "case_id": "dirijabem:polygon:noise-matched-brief",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 435,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": "unconfirmed_crossing",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "unconfirmed_crossing",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:polygon:sustained-exit",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 436,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        34
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -40.0,
+      "outcome": "tp"
+    },
+    {
+      "case_id": "dirijabem:polygon:persistent-gps-bias",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 437,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        40,
+        40,
+        40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ],
+        [
+          -46.62990758682007,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": true,
+      "incident_ids": [
+        35
+      ],
+      "review_reason": null,
+      "stable_state": "outside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": -40.0,
+      "outcome": "fp"
+    },
+    {
+      "case_id": "dirijabem:polygon:large-gps-jump",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 438,
+      "expected_event": false,
+      "offsets_m": [
+        -40,
+        180,
+        -40,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.6285341406903,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 10,
+      "cadence_seconds": 1,
+      "expected_review": "inconsistent_movement",
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": "inconsistent_movement",
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "tn"
+    },
+    {
+      "case_id": "dirijabem:polygon:exit-in-neutral-band",
+      "source": "dirijabem",
+      "geometry": "polygon",
+      "vehicle_id": 439,
+      "expected_event": true,
+      "offsets_m": [
+        -40,
+        -10,
+        10,
+        -10,
+        -40
+      ],
+      "coordinates": [
+        [
+          -46.63069241317993,
+          -23.5505
+        ],
+        [
+          -46.63039810329498,
+          -23.5505
+        ],
+        [
+          -46.63020189670502,
+          -23.5505
+        ],
+        [
+          -46.63039810329498,
+          -23.5505
+        ],
+        [
+          -46.63069241317993,
+          -23.5505
+        ]
+      ],
+      "speed_kmh": 60,
+      "cadence_seconds": 5,
+      "expected_review": null,
+      "expected_detector_confirmation": false,
+      "incident_ids": [],
+      "review_reason": null,
+      "stable_state": "inside",
+      "hysteresis_meters": 30.0,
+      "last_signed_distance_m": 40.0,
+      "outcome": "fn"
+    }
+  ]
+}

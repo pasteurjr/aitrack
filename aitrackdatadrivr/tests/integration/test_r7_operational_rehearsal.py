@@ -977,3 +977,127 @@ def test_restore_three_databases_and_reopen_authenticated_application(r7, tmp_pa
         'verified_positions': {'tracker': 3, 'dirijabem': 3},
         'verified_incidents': {'tracker': 1, 'dirijabem': 1},
     })
+
+
+def test_geofence_boundary_cases_with_both_persisted_simulators(r7, monkeypatch):
+    """Gabarito físico difere da telemetria recebida nos controles de GPS."""
+    from math import cos, radians
+    from server import behavioral_engine, dirijabem_geofence_ingestor, geofence_engine
+
+    db, app, password = r7
+    supervisor = Session(app, 'supervisor', password)
+    # Metros a leste da borda. Negativo fica dentro. Os pares com a mesma
+    # telemetria e rótulos opostos medem a ambiguidade observável.
+    cases = (
+        ('inside', False, (-70, -60, -50, -40), 5, 60, None, False),
+        ('edge-noise', False, (-40, -5, 5, -5, -40), 5, 60, None, False),
+        ('brief-slow', True, (-40, 40, -40, -40), 10, 33, 'unconfirmed_crossing', False),
+        ('brief-fast', True, (-40, 40, -40, -40), 1, 33, 'inconsistent_movement', False),
+        ('brief-plausible', True, (-40, 40, -40, -40), 5, 60, 'unconfirmed_crossing', False),
+        ('noise-matched-brief', False, (-40, 40, -40, -40), 5, 60, 'unconfirmed_crossing', False),
+        ('sustained-exit', True, (-40, 40, 40, 40), 5, 60, None, True),
+        ('persistent-gps-bias', False, (-40, 40, 40, 40), 5, 60, None, True),
+        ('large-gps-jump', False, (-40, 180, -40, -40), 1, 10, 'inconsistent_movement', False),
+        ('exit-in-neutral-band', True, (-40, -10, 10, -10, -40), 5, 60, None, False),
+    )
+    before_total = supervisor.get('/api/incidents?limit=200')['total']
+    rows = []
+    vehicle = 400
+    behavioral_engine.reset_all()
+    geofence_engine.clear_assignment_cache()
+    try:
+        with socketserver.TCPServer(('127.0.0.1', 0), TrackerReceiver) as receiver:
+            receiver.timeout = 4
+            for source in ('tracker', 'dirijabem'):
+                for geometry in ('circle', 'polygon'):
+                    # Conversão independente da função de distância do motor.
+                    meters_per_degree = 111195 * cos(radians(CENTER[1]))
+                    edge = CENTER[0] + 300 / meters_per_degree if geometry == 'circle' else -46.6303
+                    for name, expected, offsets, step, speed, review, confirmed in cases:
+                        external_id = _register_vehicle(db, source, vehicle)
+                        _register_fence(vehicle, geometry)
+                        coords = tuple((edge + offset / meters_per_degree, CENTER[1]) for offset in offsets)
+                        scenario = Scenario(
+                            name, 'geofence_violation', expected,
+                            'Saída física rotulada' if expected else 'Permanência dentro com ruído GPS rotulado',
+                            (speed,) * len(offsets), step_seconds=step, coordinates=coords, geometry=geometry,
+                        )
+                        start = datetime.now().replace(microsecond=0) - timedelta(seconds=70)
+                        if source == 'tracker':
+                            _send_tracker(receiver, external_id, scenario, start)
+                        else:
+                            _send_dirijabem(monkeypatch, vehicle, external_id, scenario, start)
+                        rows.append({
+                            'case_id': f'{source}:{geometry}:{name}', 'source': source, 'geometry': geometry,
+                            'vehicle_id': vehicle, 'expected_event': expected, 'offsets_m': offsets,
+                            'coordinates': coords, 'speed_kmh': speed, 'cadence_seconds': step,
+                            'expected_review': review, 'expected_detector_confirmation': confirmed,
+                        })
+                        vehicle += 1
+        assert dirijabem_geofence_ingestor.poll_once() == 84
+        assert dirijabem_geofence_ingestor.poll_once() == 0
+        live = supervisor.get('/api/geofences/live-state')['geofences']
+        targets = {target['subject_id']: target for fence in live for target in fence['targets']}
+        queue = supervisor.get('/api/incidents?limit=200')['incidents']
+        for row in rows:
+            incidents = [item for item in queue if item['vehicle_id'] == row['vehicle_id']]
+            assert all(item['incident_type'] == 'geofence_violation' for item in incidents)
+            assert len(incidents) == int(row['expected_detector_confirmation']), row['case_id']
+            target = targets[row['vehicle_id']]
+            review = target['crossing_review']
+            reason = review['reason'] if review else None
+            assert reason == row['expected_review'], row['case_id']
+            row.update(
+                incident_ids=[item['id'] for item in incidents], review_reason=reason,
+                stable_state=target['stable_state'], hysteresis_meters=target['hysteresis_meters'],
+                last_signed_distance_m=target['last_position']['signed_distance_m'],
+                outcome=('tp' if incidents else 'fn') if row['expected_event'] else ('fp' if incidents else 'tn'),
+            )
+        assert supervisor.get('/api/incidents?limit=200')['total'] == before_total + 8
+        for source in ('tracker', 'dirijabem'):
+            for geometry in ('circle', 'polygon'):
+                group = {row['case_id'].split(':')[-1]: row for row in rows
+                         if row['source'] == source and row['geometry'] == geometry}
+                for first, second in (('brief-plausible', 'noise-matched-brief'),
+                                      ('sustained-exit', 'persistent-gps-bias')):
+                    assert group[first]['coordinates'] == group[second]['coordinates']
+                    assert group[first]['review_reason'] == group[second]['review_reason']
+                    assert bool(group[first]['incident_ids']) == bool(group[second]['incident_ids'])
+        with db.connect() as connection, connection.cursor() as cursor:
+            cursor.execute('SELECT COUNT(*) FROM tracker.localizacao WHERE FK_VEICOD BETWEEN 400 AND 439')
+            assert cursor.fetchone()[0] == 84
+            cursor.execute('SELECT COUNT(*) FROM dirijabem.localizacaodados l JOIN dirijabem.viagem v '
+                           'ON v.CODVIA=l.CODVIA WHERE v.CODUSU BETWEEN 9400 AND 9439')
+            assert cursor.fetchone()[0] == 84
+            cursor.execute('SELECT COUNT(*) FROM monitoramento.action_queue q JOIN monitoramento.incidents i '
+                           'ON i.id=q.incident_id WHERE i.vehicle_id BETWEEN 400 AND 439')
+            assert cursor.fetchone()[0] == 0
+        _write_evidence('bordas-cercas', {
+            'schema_version': 'geofence-boundary-rehearsal.v1',
+            'generated_at': datetime.now(timezone.utc).isoformat(),
+            'case_count': len(rows), 'source_points': {'tracker': 84, 'dirijabem': 84},
+            'metrics': _metrics(rows),
+            'by_source_and_geometry': {
+                f'{source}:{geometry}': _metrics([row for row in rows
+                    if row['source'] == source and row['geometry'] == geometry])
+                for source in ('tracker', 'dirijabem') for geometry in ('circle', 'polygon')
+            },
+            'review_count': sum(row['review_reason'] is not None for row in rows),
+            'external_deliveries': 0, 'cases': rows,
+        })
+        if os.getenv('AITRACK_R7_FRONTEND_DIST'):
+            from playwright.sync_api import expect
+            with _r7_browser(app, password) as page:
+                panel = page.get_by_role('region', name='Estado ao vivo das cercas')
+                for vehicle_id, text in ((402, 'Cruzamento breve sem confirmação'),
+                                          (406, 'Fora · violação'), (407, 'Fora · violação'), (409, 'Dentro')):
+                    card = panel.get_by_role('button').filter(
+                        has=page.get_by_text(f'R7A{vehicle_id:04d}', exact=True))
+                    expect(card.get_by_text(text, exact=False)).to_be_visible()
+                card = panel.get_by_role('button').filter(has=page.get_by_text('R7A0402', exact=True))
+                card.scroll_into_view_if_needed()
+                if directory := os.getenv('AITRACK_R7_EVIDENCE'):
+                    page.screenshot(path=Path(directory) / 'bordas-cercas.png')
+    finally:
+        behavioral_engine.reset_all()
+        geofence_engine.clear_assignment_cache()

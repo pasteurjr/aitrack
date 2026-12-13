@@ -1203,6 +1203,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-11 | Correção após 6/6 · Telemetria atrasada Dirija Bem | Checkpoint `9b9301c` | Ocorrências de frenagem e aceleração de 5 min a 24 h reconciliadas pela hora observada, com histórico separado do atendimento. Ensaio com 20 incidentes operacionais, 1 histórico, 2 casos ausentes considerando o histórico e zero falsos positivos. Relatório `docs/VALIDACAO_HISTORICO_DIRIJABEM_2026-12-11.md`. |
 
+| 2026-12-12 | Correção após 6/6 · Medição de bordas | Checkpoint `a8f83e9` | 40 casos adicionais, 168 posições persistidas, Tracker e Dirija Bem, círculo e polígono. Quatro acertos positivos, quatro falsos positivos, 16 falsos negativos, 16 acertos negativos. Vinte revisões visíveis. Próxima correção é a triagem persistida das evidências. Relatório `docs/VALIDACAO_BORDAS_CERCAS_2026-12-12.md`. |
+
 ---
 
 ## Apêndice A — Endpoints
