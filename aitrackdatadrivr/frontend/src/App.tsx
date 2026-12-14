@@ -68,15 +68,15 @@ function App() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100%' }}>
+    <div className="app-shell">
       <a className="skip-link" href="#main-content">Pular para o conteúdo principal</a>
       {/* Top Navigation Bar */}
-      <header style={styles.navbar}>
-        <div style={styles.brand}>
+      <header className="app-navbar">
+        <div className="app-brand">
           <h1 style={styles.logo}>AITrack + DataDrivr</h1>
           <OperationModeBadge />
         </div>
-        <nav aria-label="Navegação principal" style={styles.navTabs}>
+        <nav aria-label="Navegação principal" className="app-nav-tabs">
           {can('fleet.read') && <button
             aria-current={viewMode === 'replay' ? 'page' : undefined}
             style={{...styles.navTab, ...(viewMode === 'replay' ? styles.navTabActive : {})}}
@@ -158,10 +158,10 @@ function App() {
       </header>
 
       {/* Main Content */}
-        <main id="main-content" tabIndex={-1} style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+        <main id="main-content" className="app-workspace" tabIndex={-1}>
         {viewMode === 'health' ? <HealthIntegrationsPanel /> : viewMode === 'replay' ? <TripReplayPanel /> : viewMode === 'agents' ? <AgentConfigurationPanel /> : viewMode === 'agentRuns' ? <AgentRunsPanel /> : viewMode==='notifications'?<InternalNotificationsPanel onOpenIncident={id=>{setNotificationIncidentId(id);setViewMode('alerts')}}/> : <>
         {/* Left Sidebar - Conditional Content */}
-        <div style={styles.sidebar}>
+        <div className="app-sidebar">
           {viewMode === 'dashboard' && (
             <BehavioralDashboard
               selectedVehicleId={selectedVehicleId}
@@ -192,14 +192,14 @@ function App() {
         </div>
 
         {/* Main Area - Map or Monitor Detail View */}
-        <div style={{ flex: 1, position: 'relative' }}>
+        <div className="app-map-area">
           {viewMode === 'monitors' && selectedMonitorId ? (
             <MonitorDetailView
               monitorId={selectedMonitorId}
               selectedVehicle={selectedMonitorVehicle}
             />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div className="app-vehicle-detail">
               <VehicleDetailHeader
                 selectedVehicleId={selectedVehicleId}
                 selectedUserId={selectedUserId}
@@ -257,16 +257,6 @@ function App() {
 }
 
 const styles: { [key: string]: React.CSSProperties } = {
-  navbar: {
-    height: '60px',
-    backgroundColor: '#111827',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '0 20px',
-    borderBottom: '2px solid #374151',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
-  },
   logo: {
     margin: 0,
     fontSize: '20px',
@@ -276,18 +266,10 @@ const styles: { [key: string]: React.CSSProperties } = {
     alignItems: 'center',
     gap: '10px',
   },
-  brand: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-    flexShrink: 0,
-  },
-  navTabs: {
-    display: 'flex',
-    gap: '10px',
-  },
   navTab: {
-    padding: '10px 20px',
+    padding: '10px 14px',
+    flexShrink: 0,
+    whiteSpace: 'nowrap',
     backgroundColor: '#374151',
     color: '#d1d5db',
     border: 'none',
@@ -300,11 +282,6 @@ const styles: { [key: string]: React.CSSProperties } = {
   navTabActive: {
     backgroundColor: '#065f46',
     color: '#ecfdf5',
-  },
-  sidebar: {
-    width: '350px',
-    backgroundColor: '#1f2937',
-    overflowY: 'auto',
   },
   detailTabs: {
     backgroundColor: '#111827',

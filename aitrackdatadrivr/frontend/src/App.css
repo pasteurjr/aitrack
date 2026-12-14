@@ -1,38 +1,53 @@
-.App {
-  text-align: center;
-}
-
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
-}
-
-.App-header {
-  background-color: #282c34;
-  min-height: 100vh;
+.app-shell {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-width: 0;
+  overflow: hidden;
+}
+.app-navbar {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+  flex-shrink: 0;
+  gap: 16px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 0 16px;
+  background: #111827;
+  border-bottom: 2px solid #374151;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
 }
-
-.App-link {
-  color: #61dafb;
+.app-brand { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.app-nav-tabs {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 8px 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
-
-@keyframes App-logo-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+.app-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.app-workspace > :only-child { flex: 1; min-width: 0; }
+.app-sidebar {
+  flex: 0 0 clamp(280px, 26vw, 350px);
+  width: clamp(280px, 26vw, 350px);
+  min-width: 0;
+  min-height: 0;
+  background: #1f2937;
+  overflow: auto;
+}
+.app-map-area { flex: 1; position: relative; min-width: 0; min-height: 0; }
+.app-vehicle-detail { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
+@media (max-width: 1100px) {
+  .app-navbar { flex-direction: column; align-items: stretch; gap: 0; padding-top: 10px; }
+  .app-brand { flex-wrap: wrap; }
+  .app-nav-tabs { flex: none; width: 100%; }
+}
+@media (max-width: 680px) {
+  .app-workspace { flex-direction: column; }
+  .app-sidebar { flex: 0 1 40%; width: 100%; }
 }

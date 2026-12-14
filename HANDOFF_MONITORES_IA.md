@@ -1209,6 +1209,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-13 | Correção após 6/6 · Triagem de cerca | Checkpoint 424bae8 | Decisões humanas e agentes compartilham revisão versionada. Concorrência, idempotência e escopo comprovados. Worker analisa revisões habilitadas pela política. Regras locais e aplicação com provedor controlado validados, LLM externo real pendente. 631 backend e 104 frontend aprovados. Migration 070 aplicada após backup. Relatório docs/VALIDACAO_TRIAGEM_CERCAS_2026-12-13.md. Reinício final bloqueado por timeout no MySQL, frontend 3003 disponível. |
 
+| 2026-12-14 | Correção da visualização | Checkpoint 7425bde | Menu e painel se ajustam à largura, mapa observa o contêiner e Chrome usa área nativa. Cinco larguras verificadas, 105 testes frontend e build aprovados. Relatório docs/VALIDACAO_LAYOUT_2026-12-14.md. |
+
 ---
 
 ## Apêndice A — Endpoints

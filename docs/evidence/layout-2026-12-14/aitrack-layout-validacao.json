@@ -1,0 +1,136 @@
+{
+  "viewport_tests": [
+    {
+      "width": 360,
+      "document": 360,
+      "scrollX": 0,
+      "sidebar": {
+        "x": 0,
+        "y": 130,
+        "width": 360,
+        "height": 308,
+        "top": 130,
+        "right": 360,
+        "bottom": 438,
+        "left": 0
+      },
+      "map": {
+        "x": 0,
+        "y": 438,
+        "width": 360,
+        "height": 462,
+        "top": 438,
+        "right": 360,
+        "bottom": 900,
+        "left": 0
+      }
+    },
+    {
+      "width": 768,
+      "document": 768,
+      "scrollX": 0,
+      "sidebar": {
+        "x": 0,
+        "y": 94,
+        "width": 280,
+        "height": 806,
+        "top": 94,
+        "right": 280,
+        "bottom": 900,
+        "left": 0
+      },
+      "map": {
+        "x": 280,
+        "y": 94,
+        "width": 488,
+        "height": 806,
+        "top": 94,
+        "right": 768,
+        "bottom": 900,
+        "left": 280
+      }
+    },
+    {
+      "width": 1024,
+      "document": 1024,
+      "scrollX": 0,
+      "sidebar": {
+        "x": 0,
+        "y": 94,
+        "width": 280,
+        "height": 806,
+        "top": 94,
+        "right": 280,
+        "bottom": 900,
+        "left": 0
+      },
+      "map": {
+        "x": 280,
+        "y": 94,
+        "width": 744,
+        "height": 806,
+        "top": 94,
+        "right": 1024,
+        "bottom": 900,
+        "left": 280
+      }
+    },
+    {
+      "width": 1440,
+      "document": 1440,
+      "scrollX": 0,
+      "sidebar": {
+        "x": 0,
+        "y": 64,
+        "width": 350,
+        "height": 836,
+        "top": 64,
+        "right": 350,
+        "bottom": 900,
+        "left": 0
+      },
+      "map": {
+        "x": 350,
+        "y": 64,
+        "width": 1090,
+        "height": 836,
+        "top": 64,
+        "right": 1440,
+        "bottom": 900,
+        "left": 350
+      }
+    },
+    {
+      "width": 1920,
+      "document": 1920,
+      "scrollX": 0,
+      "sidebar": {
+        "x": 0,
+        "y": 64,
+        "width": 350,
+        "height": 836,
+        "top": 64,
+        "right": 350,
+        "bottom": 900,
+        "left": 0
+      },
+      "map": {
+        "x": 350,
+        "y": 64,
+        "width": 1570,
+        "height": 836,
+        "top": 64,
+        "right": 1920,
+        "bottom": 900,
+        "left": 350
+      }
+    }
+  ],
+  "native_window": {
+    "reduced_width": 868,
+    "reduced_map_width": 588,
+    "maximized_width": 1854,
+    "maximized_map_width": 1504
+  },
+  "frontend_tests_passed": 105
+}

@@ -503,7 +503,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
                 {canManageGeofences && <GeofenceDesigner showExisting={false} />}
 
                 {/* MapViewUpdater DESABILITADO quando tem evento destacado */}
-                {!highlightedEvent && <MapViewUpdater points={trail} />}
+                <MapViewUpdater points={highlightedEvent ? [] : trail} />
 
                 <EventMapController
                     highlightedEvent={highlightedEvent || null}
