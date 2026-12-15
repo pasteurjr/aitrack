@@ -95,6 +95,17 @@ interface Vehicle {
     score: number;
 }
 
+interface DirijabemPoint {
+    codvia: number;
+    position_id: number;
+    lat: number;
+    lon: number;
+    timestamp: string;
+    speed: number;
+    source_kind: 'live' | 'simulation';
+    is_recent: boolean;
+}
+
 interface MapComponentProps {
     selectedVehicleId?: string | null;
     selectedUserId?: number | null;
@@ -118,7 +129,9 @@ const MapComponent: React.FC<MapComponentProps> = ({
     const [events, setEvents] = useState<BehavioralEvent[]>([]);
     const [trail, setTrail] = useState<TrailPoint[]>([]);
     const [selectedVeicod, setSelectedVeicod] = useState<number | null>(null);
-    const [dirijabemRoute, setDirijabemRoute] = useState<Array<{lat: number, lon: number, timestamp: string, speed: number}>>([]);
+    const [dirijabemRoute, setDirijabemRoute] = useState<DirijabemPoint[]>([]);
+    const [dirijabemStatus, setDirijabemStatus] = useState('loading');
+    const [lastObservedAt, setLastObservedAt] = useState<string | null>(null);
 
     // Debug logs
     React.useEffect(() => {
@@ -218,11 +231,11 @@ const MapComponent: React.FC<MapComponentProps> = ({
                 const positionsResponse = await trackerService.getPositions<any[]>();
                 const vehiclesFromDB = positionsResponse.data;
 
-                const vehiclesWithScores: Vehicle[] = vehiclesFromDB.map((v: any) => ({
+                const vehiclesWithScores: Vehicle[] = vehiclesFromDB.filter((v: any) => Number.isFinite(v.latitude) && Number.isFinite(v.longitude)).map((v: any) => ({
                     device_id: v.VEI_DEVICE_ID || `VEI-${v.VEICOD}`,
                     veicod: v.VEICOD,
-                    lat: v.latitude || -23.55,
-                    lon: v.longitude || -46.63,
+                    lat: v.latitude,
+                    lon: v.longitude,
                     speed: v.velocidade_kmh || 0,
                     score: scores[v.VEI_DEVICE_ID] || 85
                 }));
@@ -290,85 +303,51 @@ const MapComponent: React.FC<MapComponentProps> = ({
 
     }, [selectedVeicod]);
 
-    // Fetch DIRIJABEM route - ALWAYS fetch full route when user changes
+    // Uma seleção só recebe respostas da sua própria consulta. A posição do
+    // celular precisa estar recente e fora das viagens dos geradores legados.
     useEffect(() => {
-        console.log('[MAP-DIRIJABEM] selectedUserId changed:', selectedUserId);
-
-        // Case 1: No user selected - clear everything
-        if (selectedUserId === null || selectedUserId === undefined) {
-            console.log('[MAP-DIRIJABEM] No user selected, clearing route');
-            setDirijabemRoute([]);
-            return;
-        }
-
-        // Case 2: Different user selected - fetch full route from backend
-        console.log('[MAP-DIRIJABEM] Loading user', selectedUserId, '- fetching full route from backend');
-        setDirijabemRoute([]);  // Clear previous route
-
-        // Fetch full route from backend (includes all existing points)
-        const fetchFullRoute = async () => {
+        let active = true;
+        let pending = false;
+        let tripId: number | null = null;
+        setDirijabemRoute([]);
+        setDirijabemStatus('loading');
+        setLastObservedAt(null);
+        if (selectedUserId === null || selectedUserId === undefined) return;
+        const refresh = async () => {
+            if (pending) return;
+            pending = true;
             try {
-                console.log('[MAP-DIRIJABEM] 📡 Calling /route endpoint for user:', selectedUserId);
-                const response = await dirijabemService.getUserRoute<Array<{lat: number, lon: number, timestamp: string, speed: number}>>(
-                    selectedUserId
-                );
-                const points = response.data;
-
-                console.log('[MAP-DIRIJABEM] 📥 Backend returned', points ? points.length : 0, 'points');
-
-                if (points && points.length > 0) {
-                    console.log('[MAP-DIRIJABEM] ✅ Setting route with', points.length, 'existing points');
-                    console.log('[MAP-DIRIJABEM] First point:', points[0].lat, points[0].lon);
-                    console.log('[MAP-DIRIJABEM] Last point:', points[points.length - 1].lat, points[points.length - 1].lon);
-                    setDirijabemRoute(points);
+                const response = await dirijabemService.getUserPosition<DirijabemPoint>(selectedUserId);
+                if (!active) return;
+                const latest = response.data;
+                setLastObservedAt(latest.timestamp);
+                if (!latest.is_recent || latest.source_kind !== 'live') {
+                    setDirijabemStatus('stale');
+                    setDirijabemRoute([]);
+                    tripId = null;
+                    return;
+                }
+                if (tripId !== latest.codvia) {
+                    const route = await dirijabemService.getUserRoute<DirijabemPoint[]>(selectedUserId);
+                    if (!active) return;
+                    const points = route.data.filter(point => point.codvia === latest.codvia && point.source_kind === 'live');
+                    setDirijabemRoute(points.length ? points : [latest]);
+                    tripId = latest.codvia;
                 } else {
-                    console.log('[MAP-DIRIJABEM] ⚠️ No existing points, route will build as trip progresses');
+                    setDirijabemRoute(previous => previous[previous.length - 1]?.position_id === latest.position_id
+                        ? previous : [...previous, latest].slice(-5000));
                 }
+                setDirijabemStatus('recent');
             } catch (error) {
-                console.error("[MAP-DIRIJABEM] ❌ Error fetching full route:", error);
-            }
+                if (!active) return;
+                setDirijabemRoute([]);
+                setDirijabemStatus('unavailable');
+                tripId = null;
+            } finally { pending = false; }
         };
-
-        // Fetch full route first
-        fetchFullRoute();
-
-        // Define fetchLastPoint for incremental polling
-        const fetchLastPoint = async () => {
-            try {
-                const response = await dirijabemService.getUserLastPoint<{lat: number, lon: number, timestamp: string, speed: number} | null>(
-                    selectedUserId
-                );
-                const latestPoint = response.data;
-
-                if (latestPoint) {
-                    setDirijabemRoute(prevRoute => {
-                        // Only add if timestamp changed
-                        if (prevRoute.length === 0 ||
-                            prevRoute[prevRoute.length - 1].timestamp !== latestPoint.timestamp) {
-                            console.log('[MAP-DIRIJABEM] New point, total:', prevRoute.length + 1);
-                            return [...prevRoute, latestPoint];
-                        }
-                        return prevRoute;
-                    });
-                }
-            } catch (error) {
-                console.error("[MAP-DIRIJABEM] Error fetching last point:", error);
-            }
-        };
-
-        // Start incremental polling after a brief delay (let full route load first)
-        let intervalId: NodeJS.Timeout | null = null;
-
-        const timeoutId = setTimeout(() => {
-            fetchLastPoint(); // Execute first poll
-            intervalId = setInterval(fetchLastPoint, 5000);
-        }, 2000); // Wait 2 seconds for full route to load
-
-        return () => {
-            clearTimeout(timeoutId);
-            if (intervalId) clearInterval(intervalId);
-        };
-
+        void refresh();
+        const interval = setInterval(refresh, 5000);
+        return () => { active = false; clearInterval(interval); };
     }, [selectedUserId]);
 
     const lastPoint = trail.length > 0 ? trail[trail.length - 1] : null;
@@ -385,10 +364,23 @@ const MapComponent: React.FC<MapComponentProps> = ({
     const displayedEventsCount = filterEventsByVehicle
         ? events.filter(e => e.device_id === filterEventsByVehicle).length
         : events.length;
-    const renderedEvents = highlightedEvent ? [highlightedEvent] : events;
+    const renderedEvents = selectedUserId !== null && selectedUserId !== undefined
+        ? [] : highlightedEvent ? [highlightedEvent] : events;
 
     return (
         <div style={{ position: 'relative', height: '100%', width: '100%' }}>
+            {selectedUserId != null && dirijabemStatus !== 'recent' && (
+                <div role="status" aria-label="Estado da telemetria Dirija Bem" style={{
+                    position: 'absolute', inset: 0, zIndex: 1200, background: '#111827',
+                    color: '#e5e7eb', display: 'grid', placeContent: 'center', padding: 24, textAlign: 'center',
+                }}>
+                    <h3>{dirijabemStatus === 'loading' ? 'Consultando a posição do Dirija Bem…'
+                        : dirijabemStatus === 'stale' ? 'Sem telemetria recente deste usuário'
+                        : 'A posição do Dirija Bem está indisponível'}</h3>
+                    {lastObservedAt && <p>Último registro recebido em {new Date(lastObservedAt).toLocaleString('pt-BR')}.</p>}
+                    <p>A tela acompanha os registros do Dirija Bem enviados pelo celular.</p>
+                </div>
+            )}
             {/* Banner - Evento único destacado */}
             {highlightedEvent && (
                 <div style={{
@@ -499,7 +491,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
                     attribution={MAP_TILE_ATTRIBUTION}
                 />
 
-                <GeofenceLiveLayer />
+                {(selectedUserId === null || selectedUserId === undefined) && <GeofenceLiveLayer />}
                 {canManageGeofences && <GeofenceDesigner showExisting={false} />}
 
                 {/* MapViewUpdater DESABILITADO quando tem evento destacado */}
@@ -516,7 +508,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
                 )}
 
             {/* Marcadores de Veículos (se NÃO tem selecionado E NÃO tem filtro E NÃO tem evento destacado) */}
-            {!selectedVehicleId && !filterEventsByVehicle && !highlightedEvent && vehicles.map((vehicle) => (
+            {!selectedVehicleId && selectedUserId == null && !filterEventsByVehicle && !highlightedEvent && vehicles.map((vehicle) => (
                 <Marker
                     key={vehicle.device_id}
                     position={[vehicle.lat, vehicle.lon]}
@@ -851,7 +843,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
                         >
                             <Popup>
                                 <div>
-                                    <strong>🏁 Posição Atual Dirijabem</strong><br/>
+                                    <strong>🏁 Posição recebida do Dirija Bem</strong><br/>
                                     <strong>Velocidade:</strong> {lastDirijabemPoint.speed.toFixed(1)} km/h<br/>
                                     <strong>Horário:</strong> {new Date(lastDirijabemPoint.timestamp).toLocaleString()}
                                 </div>

@@ -211,15 +211,24 @@ class VirtualDriver:
 class DirijabemContinuousSimulator:
     """Simulador contínuo de múltiplos motoristas"""
 
-    # Usuários reais do banco dirijabem (existem na tabela usuario)
-    REAL_USERS = [1, 614, 17, 411, 21, 239, 617, 608, 36, 70]
-
-    def __init__(self, num_drivers=10, speed_multiplier=1):
+    def __init__(self, num_drivers=10, speed_multiplier=1, user_ids=None):
         """
         Args:
             num_drivers: Número de motoristas virtuais simultâneos
             speed_multiplier: Velocidade de simulação (1=tempo real, 10=10x mais rápido)
         """
+        if not user_ids or len(set(user_ids)) < num_drivers:
+            raise ValueError('Informe IDs exclusivos de motoristas SIMULADO para cada veículo de teste')
+        with mysql.connector.connect(**DB_CONFIG) as connection, connection.cursor(dictionary=True) as cursor:
+            placeholders = ','.join(['%s'] * len(user_ids))
+            cursor.execute(
+                f'SELECT CODUSU,NOMUSU FROM dirijabem.usuario WHERE CODUSU IN ({placeholders})',
+                tuple(user_ids),
+            )
+            allowed = {row['CODUSU'] for row in cursor.fetchall()
+                       if str(row['NOMUSU'] or '').upper().startswith(('SIMULADO ', 'SIMULADO+'))}
+        if not set(user_ids) <= allowed:
+            raise ValueError('O simulador exige cadastros exclusivos identificados como SIMULADO')
         self.num_drivers = num_drivers
         self.speed_multiplier = speed_multiplier
         self.drivers = []
@@ -235,8 +244,7 @@ class DirijabemContinuousSimulator:
         print(f"{'='*70}\n")
 
         for i in range(num_drivers):
-            # Usar CODUSU de usuários REAIS que existem no banco
-            codusu = self.REAL_USERS[i % len(self.REAL_USERS)]
+            codusu = user_ids[i]
 
             # Perfil aleatório com distribuição realista
             profile = DriverProfile.get_random_profile()
@@ -314,12 +322,15 @@ def main():
     parser.add_argument('--speed', type=int, default=1,
                        help='Multiplicador de velocidade (1=tempo real, 10=10x mais rápido)')
 
+    parser.add_argument('--user-ids', required=True,
+                        help='IDs separados por vírgula de cadastros exclusivos SIMULADO')
     args = parser.parse_args()
 
     # Criar e iniciar simulador
     simulator = DirijabemContinuousSimulator(
         num_drivers=args.drivers,
-        speed_multiplier=args.speed
+        speed_multiplier=args.speed,
+        user_ids=[int(value.strip()) for value in args.user_ids.split(',')]
     )
 
     simulator.run()

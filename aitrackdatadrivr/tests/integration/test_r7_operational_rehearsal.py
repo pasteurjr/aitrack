@@ -887,11 +887,16 @@ def _recovered_application_state(port, session_cookie, tracker_id, driver_vehicl
     for key in (tracker_id, driver_vehicle):
         rows = read(f'/api/incidents?vehicle_id={key}')['incidents']
         incidents[key] = [(row['id'], row['incident_type'], row['primary_source'], row['event_count']) for row in rows]
+    # Frescor é calculado na leitura e avança durante backup/restauração.
+    # A igualdade da recuperação compara os campos persistidos da telemetria.
+    route = read(f'/api/dirijabem/user/{driver_id}/route?source=simulation')
+    route = [{key: value for key, value in point.items() if key not in {'age_seconds', 'is_recent'}}
+             for point in route]
     return {
         'operator': actor['user']['public_id'],
         'fleet': fleet, 'incidents': incidents,
         'tracker_positions': read(f'/api/positions/history/{tracker_id}'),
-        'dirijabem_route': read(f'/api/dirijabem/user/{driver_id}/route'),
+        'dirijabem_route': route,
     }
 
 

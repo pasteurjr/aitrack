@@ -118,8 +118,8 @@ def _check_browser(app, assets, evidence, expected_driver):
                 expect(users.get_by_role('option', name='Outra empresa')).to_have_count(0)
                 with page.expect_response(lambda res: '/api/dirijabem/user/992/route' in res.url) as route:
                     users.select_option(str(DRIVER))
-                assert len(route.value.json()) == 4
-                expect(page.locator('.leaflet-overlay-pane path[stroke="#10b981"]').first).to_be_visible()
+                assert len(route.value.json()) == 1
+                expect(page.locator('.dirijabem-marker')).to_be_visible()
                 assert mutations == []
                 if evidence:
                     page.screenshot(path=evidence / 'rota-dirijabem.png')
@@ -221,8 +221,8 @@ def test_tracker_and_dirijabem_feed_incidents_and_live_api(tmp_path, monkeypatch
                 assert get('/api/dirijabem/users') == [{'codusu': DRIVER, 'name': 'Motorista sintético'}]
                 db.sql("UPDATE dirijabem.usuario SET NOMUSU='Motorista atualizado' WHERE CODUSU=992".encode())
                 assert get('/api/dirijabem/users') == [{'codusu': DRIVER, 'name': 'Motorista atualizado'}]
-                assert len(get('/api/dirijabem/user/992/route')) == 4
-                assert get('/api/dirijabem/user/992/position')['codvia'] == driver.current_codvia
+                assert len(get('/api/dirijabem/user/992/route?source=simulation')) == 4
+                assert get('/api/dirijabem/user/992/position?source=simulation')['codvia'] == driver.current_codvia
                 assert get('/api/posicoes')[0]['VEI_DEVICE_ID'] == DEVICE
                 incidents = get('/api/incidents?limit=20')['incidents']
                 assert {(i['primary_source'], i['incident_type']) for i in incidents} == {
@@ -254,6 +254,12 @@ def test_tracker_and_dirijabem_feed_incidents_and_live_api(tmp_path, monkeypatch
                                    WHERE status='healthy' ORDER BY source_code""")
                 assert cursor.fetchall() == [('dirijabem',), ('tracker',)]
 
+            db.sql(b"""
+                INSERT INTO dirijabem.viagem(CODUSU,DATAHORINI,DATAHORFIN,PLACA)
+                VALUES(992,NOW(),'1900-01-01','LIVE992');
+                INSERT INTO dirijabem.localizacaodados(CODVIA,DATAHORA,coords,VELATU)
+                SELECT LAST_INSERT_ID(),NOW(),POINT(-46.6200,-23.5470),35;
+            """)
             assets = os.getenv('AITRACK_DRILL_FRONTEND_DIST')
             if assets:
                 evidence_dir = os.getenv('AITRACK_DRILL_EVIDENCE')
@@ -263,8 +269,8 @@ def test_tracker_and_dirijabem_feed_incidents_and_live_api(tmp_path, monkeypatch
                 _check_browser(app, Path(assets), evidence, 'Motorista atualizado')
                 if evidence:
                     (evidence / 'resultado.json').write_text(json.dumps({
-                        'tracker_positions': 4, 'tracker_events': 1, 'dirijabem_trips': 1,
-                        'dirijabem_points': 4, 'geofence_events': 2, 'incidents': 5,
+                        'tracker_positions': 4, 'tracker_events': 1, 'dirijabem_trips': 2,
+                        'dirijabem_points': 5, 'geofence_events': 2, 'incidents': 5,
                         'reingested_dirijabem_points': 0, 'browser_validated': True,
                     }, indent=2) + '\n')
         finally:

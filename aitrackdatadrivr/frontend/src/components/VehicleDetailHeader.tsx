@@ -34,7 +34,8 @@ const VehicleDetailHeader: React.FC<VehicleDetailHeaderProps> = ({
         if (cancelled) return;
         const match = response.data.vehicles.find(candidate => (
           (selectedVehicleId !== null && candidate.tracker?.device_id === selectedVehicleId)
-          || (selectedUserId !== null && candidate.dirijabem?.codusu === selectedUserId)
+          || (selectedUserId !== null && candidate.dirijabem?.codusu === selectedUserId
+            && !/^(SIM-?D[0-9]+|REPLAY|SYNTHETIC)$/i.test(candidate.plate || ''))
         ));
         setVehicle(match ?? null);
       })
@@ -84,7 +85,7 @@ const VehicleDetailHeader: React.FC<VehicleDetailHeaderProps> = ({
               : vehicle
                 ? [vehicle.plate, vehicle.tracker?.device_id, vehicle.dirijabem ? `CODUSU ${vehicle.dirijabem.codusu}` : null]
                     .filter(Boolean).join(' · ')
-                : 'Identidade não vinculada ao cadastro unificado'}
+                : selectedUserId !== null ? 'Cadastro do motorista no Dirija Bem' : 'Identidade não vinculada ao cadastro unificado'}
           </div>
         </div>
       </div>
@@ -95,7 +96,7 @@ const VehicleDetailHeader: React.FC<VehicleDetailHeaderProps> = ({
             {item.source === 'tracker' ? 'TRACKER' : 'DIRIJA BEM'}
           </span>
         ))}
-        <span style={styles.metaText}>Modo: {modes}</span>
+        <span style={styles.metaText}>{selectedUserId !== null ? 'Origem: Dirija Bem' : `Modo: ${modes}`}</span>
         <span style={styles.metaText}>Último contato: {formatDate(lastCommunication)}</span>
         {vehicle && <span style={styles.metaText}>{vehicle.active ? 'Cadastro ativo' : 'Cadastro inativo'}</span>}
       </div>

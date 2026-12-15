@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncDataState from './AsyncDataState';
-import { useAuth } from './AuthGate';
 import UnifiedFleetPanel from './UnifiedFleetPanel';
 import type { UnifiedFleetItem } from './UnifiedFleetPanel';
 import { dirijabemService, fleetService, trackerService, unifiedVehicleService } from '../services/apiService';
@@ -47,8 +46,6 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
     const [trackerVehicles, setTrackerVehicles] = useState<TrackerVehicle[]>([]);
     const [dirijabemUsers, setDirijabemUsers] = useState<DirijabemUser[]>([]);
     const [dirijabemDirectory, setDirijabemDirectory] = useState<'loading' | 'ready' | 'error'>('loading');
-    const [replayState, setReplayState] = useState<'idle' | 'starting' | 'error'>('idle');
-    const auth = useAuth();
     const [unifiedVehicles, setUnifiedVehicles] = useState<UnifiedVehicleDTO[]>([]);
     const [unifiedLoading, setUnifiedLoading] = useState(true);
     const [unifiedError, setUnifiedError] = useState(false);
@@ -167,20 +164,8 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
 
     const handleDirijabemSelect = (event: React.ChangeEvent<HTMLSelectElement>) => {
         const userId = event.target.value ? Number(event.target.value) : null;
-        setReplayState('idle');
         if (userId !== null) onVehicleSelect(null);
         onUserSelect(userId);
-    };
-
-    const startDirijabemReplay = async () => {
-        if (selectedUserId === null || replayState === 'starting') return;
-        setReplayState('starting');
-        try {
-            await dirijabemService.startUserTrip(selectedUserId);
-            setReplayState('idle');
-        } catch {
-            setReplayState('error');
-        }
     };
 
     const getScoreColor = (score: number): string => {
@@ -282,7 +267,7 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
                     style={styles.select}
                     value={selectedUserId?.toString() || ''}
                     onChange={handleDirijabemSelect}
-                    disabled={dirijabemDirectory !== 'ready' || replayState === 'starting'}
+                    disabled={dirijabemDirectory !== 'ready'}
                 >
                     <option value="">Selecione usuário...</option>
                     {dirijabemUsers.map(user => (
@@ -302,17 +287,9 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
                 {dirijabemDirectory === 'ready' && dirijabemUsers.length === 0 && (
                     <AsyncDataState variant="empty" compact message="Nenhum motorista Dirija Bem vinculado." />
                 )}
-                {auth?.permissions.includes('platform.admin') && selectedUserId !== null
-                    && dirijabemDirectory === 'ready'
-                    && dirijabemUsers.some(user => user.codusu === selectedUserId) && (
-                    <button type="button" style={styles.replayButton}
-                        disabled={replayState === 'starting'} onClick={startDirijabemReplay}>
-                        {replayState === 'starting' ? 'Iniciando replay…' : 'Iniciar replay'}
-                    </button>
-                )}
-                {replayState === 'error' && (
-                    <AsyncDataState variant="error" compact message="Não foi possível iniciar o replay Dirija Bem." />
-                )}
+                {selectedUserId !== null && <p style={{ color: '#93c5fd', fontSize: 12 }}>
+                    Telemetria do Dirija Bem. Viagens simuladas e replay ficam na tela Replay.
+                </p>}
             </div>
 
             {/* KPI Cards */}

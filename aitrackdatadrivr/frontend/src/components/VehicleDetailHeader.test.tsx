@@ -31,6 +31,16 @@ beforeEach(() => {
   getAll.mockReset();
 });
 
+test('seleção pessoal não herda a identidade de um veículo simulado vinculado ao motorista', async () => {
+  const simulated = { ...trackerVehicle, plate: 'SIMD1', dirijabem: { codusu: 1 } };
+  getAll.mockResolvedValue({ data: { vehicles: [simulated] } } as never);
+  render(<VehicleDetailHeader selectedVehicleId={null} selectedUserId={1} onClear={vi.fn()} />);
+  expect(await screen.findByText('Cadastro do motorista no Dirija Bem')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Usuário Dirija Bem 1' })).toBeInTheDocument();
+  expect(screen.getByText('Origem: Dirija Bem')).toBeInTheDocument();
+  expect(screen.queryByText('Modo: simulation')).not.toBeInTheDocument();
+});
+
 test('não consulta nem renderiza sem seleção', () => {
   const { container } = render(
     <VehicleDetailHeader selectedVehicleId={null} selectedUserId={null} onClear={vi.fn()} />,

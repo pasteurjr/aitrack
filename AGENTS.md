@@ -69,7 +69,9 @@ cd /home/pasteurjr/progreact/aitrack/aitrackdatadrivr && python3 run.py
 cd /home/pasteurjr/progreact/aitrack/aitrackdatadrivr && python3 simulator.py
 
 # Terminal 3 — simulador Dirijabem (opcional)
-cd /home/pasteurjr/progreact/aitrack/aitrackdatadrivr && python3 dirijabem_continuous_simulator.py --drivers 5 --speed 10
+cd /home/pasteurjr/progreact/aitrack/aitrackdatadrivr
+# Defina SIMULATED_USER_IDS com cinco IDs de cadastros exclusivos cujo nome começa por SIMULADO.
+python3 dirijabem_continuous_simulator.py --drivers 5 --speed 10 --user-ids "$SIMULATED_USER_IDS"
 
 # Terminal 4 — App 2
 cd /home/pasteurjr/progreact/aitrack/aitrackdatadrivr/frontend && PORT=3003 BROWSER=none npm start

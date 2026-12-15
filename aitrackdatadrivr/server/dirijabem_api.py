@@ -26,6 +26,15 @@ def require_dirijabem_user_scope():
     codusu = (request.view_args or {}).get('codusu')
     if codusu is not None and not source_id_visible('dirijabem', codusu):
         return jsonify({'code': 'DIRIJABEM_USER_NOT_FOUND'}), 404
+    if codusu is not None and request.method == 'POST' and request.endpoint in {
+        'dirijabem.start_user_trip', 'dirijabem.start_synthetic_trip',
+    }:
+        with get_db_connection() as conn, conn.cursor(dictionary=True) as cursor:
+            cursor.execute('SELECT NOMUSU FROM dirijabem.usuario WHERE CODUSU=%s', (codusu,))
+            row = cursor.fetchone()
+        if not row or not str(row['NOMUSU'] or '').upper().startswith(('SIMULADO ', 'SIMULADO+')):
+            return jsonify({'code': 'SIMULATION_REQUIRES_DEDICATED_USER',
+                            'error': 'Use um cadastro SIMULADO exclusivo para gerar ou reproduzir viagens.'}), 409
 
 
 @dirijabem_bp.route('/users', methods=['GET'])
@@ -118,139 +127,103 @@ def stop_user_trip(codusu):
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
 
+def _trip_source():
+    source = request.args.get('source', 'live')
+    if source not in {'live', 'simulation'}:
+        raise ValueError('Origem da viagem inválida')
+    return source
+
+
+def _select_trip(cursor, codusu, source):
+    # Estas placas são marcadores emitidos pelos três geradores legados.
+    # A consulta do celular sempre exclui essas viagens, mesmo com data recente.
+    synthetic = "(v.PLACA REGEXP '^SIM-D[0-9]+$' OR v.PLACA IN ('REPLAY','SYNTHETIC'))"
+    origin = synthetic if source == 'simulation' else f"(v.PLACA IS NULL OR NOT {synthetic})"
+    cursor.execute(f"""
+        SELECT v.CODVIA,v.PLACA
+          FROM dirijabem.viagem v
+         WHERE v.CODUSU=%s AND {origin}
+           AND EXISTS (SELECT 1 FROM dirijabem.localizacaodados l WHERE l.CODVIA=v.CODVIA)
+         ORDER BY v.DATAHORINI DESC,v.CODVIA DESC LIMIT 1
+    """, (codusu,))
+    return cursor.fetchone()
+
+
+def _point(row, trip, source):
+    return {
+        'codvia': trip['CODVIA'], 'position_id': row['position_id'],
+        'lat': float(row['lat']), 'lon': float(row['lon']),
+        'timestamp': row['timestamp'].isoformat() if row['timestamp'] else None,
+        'speed': float(row['speed'] or 0),
+        'source_kind': source, 'age_seconds': row.get('age_seconds'),
+        'is_recent': row.get('age_seconds') is not None and -30 <= row['age_seconds'] <= 120,
+    }
+
+
+def _latest_user_point(codusu):
+    source = _trip_source()
+    with get_db_connection() as conn, conn.cursor(dictionary=True) as cursor:
+        trip = _select_trip(cursor, codusu, source)
+        if not trip:
+            return None
+        cursor.execute("""
+            SELECT LOCDADCOD AS position_id,ST_Y(coords) AS lat,ST_X(coords) AS lon,
+                   DATAHORA AS timestamp,VELATU AS speed,
+                   TIMESTAMPDIFF(SECOND,DATAHORA,NOW()) AS age_seconds
+              FROM dirijabem.localizacaodados WHERE CODVIA=%s AND coords IS NOT NULL
+             ORDER BY LOCDADCOD DESC LIMIT 1
+        """, (trip['CODVIA'],))
+        row = cursor.fetchone()
+        return _point(row, trip, source) if row and row['lat'] is not None and row['lon'] is not None else None
+
+
 @dirijabem_bp.route('/user/<int:codusu>/position', methods=['GET'])
 def get_user_position(codusu):
-    """Returns current position of user's active trip"""
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
+        point = _latest_user_point(codusu)
+        return jsonify(point or {'status': 'no_telemetry'}), 200 if point else 404
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    except Exception:
+        LOGGER.exception('Falha ao consultar a posição Dirija Bem')
+        return jsonify({'error': 'Posição Dirija Bem indisponível'}), 503
 
-        cursor.execute("""
-            SELECT
-                v.CODVIA,
-                ST_Y(l.coords) as lat,
-                ST_X(l.coords) as lon,
-                l.DATAHORA as timestamp,
-                l.VELATU as speed
-            FROM viagem v
-            JOIN localizacaodados l ON l.CODVIA = v.CODVIA
-            WHERE v.CODUSU = %s AND v.DATAHORFIN = '1900-01-01 00:00:00'
-            ORDER BY l.DATAHORA DESC
-            LIMIT 1
-        """, (codusu,))
-
-        result = cursor.fetchone()
-        cursor.close()
-        conn.close()
-
-        if result:
-            return jsonify({
-                "codvia": result['CODVIA'],
-                "lat": float(result['lat']) if result['lat'] else None,
-                "lon": float(result['lon']) if result['lon'] else None,
-                "timestamp": result['timestamp'].isoformat() if result['timestamp'] else None,
-                "speed": float(result['speed']) if result['speed'] else 0.0
-            })
-        else:
-            return jsonify({"status": "no_active_trip"}), 404
-
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
 
 @dirijabem_bp.route('/user/<int:codusu>/last-point', methods=['GET'])
 def get_user_last_point(codusu):
-    """Returns ONLY the last point of active trip (incremental fetch)"""
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
+        return jsonify(_latest_user_point(codusu))
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    except Exception:
+        LOGGER.exception('Falha ao consultar a última posição Dirija Bem')
+        return jsonify({'error': 'Posição Dirija Bem indisponível'}), 503
 
-        cursor.execute("""
-            SELECT
-                ST_Y(l.coords) as lat,
-                ST_X(l.coords) as lon,
-                l.DATAHORA as timestamp,
-                l.VELATU as speed
-            FROM viagem v
-            JOIN localizacaodados l ON l.CODVIA = v.CODVIA
-            WHERE v.CODUSU = %s AND v.DATAHORFIN = '1900-01-01 00:00:00'
-            ORDER BY l.DATAHORA DESC
-            LIMIT 1
-        """, (codusu,))
-
-        point = cursor.fetchone()
-        cursor.close()
-        conn.close()
-
-        if point and point['lat'] is not None and point['lon'] is not None:
-            return jsonify({
-                "lat": float(point['lat']),
-                "lon": float(point['lon']),
-                "timestamp": point['timestamp'].isoformat() if point['timestamp'] else None,
-                "speed": float(point['speed']) if point['speed'] else 0.0
-            })
-        else:
-            return jsonify(None)
-
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
 
 @dirijabem_bp.route('/user/<int:codusu>/route', methods=['GET'])
 def get_user_route(codusu):
-    """Returns all points of active trip"""
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
-
-        # First check if there's an active trip
-        cursor.execute("""
-            SELECT CODVIA, DATAHORFIN
-            FROM viagem
-            WHERE CODUSU = %s AND DATAHORFIN = '1900-01-01 00:00:00'
-            ORDER BY DATAHORINI DESC
-            LIMIT 1
-        """, (codusu,))
-
-        active_trip = cursor.fetchone()
-
-        if not active_trip:
-            cursor.close()
-            conn.close()
-            return jsonify([])
-
-        codvia = active_trip['CODVIA']
-
-        cursor.execute("""
-            SELECT
-                ST_Y(l.coords) as lat,
-                ST_X(l.coords) as lon,
-                l.DATAHORA as timestamp,
-                l.VELATU as speed
-            FROM localizacaodados l
-            WHERE l.CODVIA = %s
-            ORDER BY l.DATAHORA ASC
-        """, (codvia,))
-
-        points = cursor.fetchall()
-
-        cursor.close()
-        conn.close()
-
-        # Format points
-        formatted_points = []
-        for point in points:
-            if point['lat'] is not None and point['lon'] is not None:
-                formatted_points.append({
-                    "lat": float(point['lat']),
-                    "lon": float(point['lon']),
-                    "timestamp": point['timestamp'].isoformat() if point['timestamp'] else None,
-                    "speed": float(point['speed']) if point['speed'] else 0.0
-                })
-
-
-        return jsonify(formatted_points)
-
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        source = _trip_source()
+        with get_db_connection() as conn, conn.cursor(dictionary=True) as cursor:
+            trip = _select_trip(cursor, codusu, source)
+            if not trip:
+                return jsonify([])
+            cursor.execute("""
+                SELECT LOCDADCOD AS position_id,ST_Y(coords) AS lat,ST_X(coords) AS lon,
+                       DATAHORA AS timestamp,VELATU AS speed,
+                       TIMESTAMPDIFF(SECOND,DATAHORA,NOW()) AS age_seconds
+                  FROM dirijabem.localizacaodados
+                 WHERE CODVIA=%s AND coords IS NOT NULL
+                 ORDER BY LOCDADCOD DESC LIMIT 5000
+            """, (trip['CODVIA'],))
+            rows = cursor.fetchall()
+            return jsonify([_point(row, trip, source) for row in reversed(rows)
+                            if row['lat'] is not None and row['lon'] is not None])
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
+    except Exception:
+        LOGGER.exception('Falha ao consultar a rota Dirija Bem')
+        return jsonify({'error': 'Rota Dirija Bem indisponível'}), 503
 
 @dirijabem_bp.route('/user/<int:codusu>/status', methods=['GET'])
 def get_user_status(codusu):
