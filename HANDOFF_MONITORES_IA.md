@@ -1213,6 +1213,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-15 | Correção da origem pessoal Dirija Bem | Checkpoint `31c6bf7` | Viagens dos geradores separadas da consulta pessoal. Simulador contínuo exige IDs SIMULADO e APIs de geração recusam cadastro pessoal. Consulta de hoje e Chrome confirmaram ponto PUV7890 de 14h19 com atraso explícito. 634 testes backend e 108 frontend aprovados, TypeScript e build concluídos. Relatório `docs/VALIDACAO_ORIGEM_DIRIJABEM_2026-12-15.md`. Novos pontos atuais do celular ainda precisam ser observados. |
 
+| 2026-12-16 | Planejamento do alpha test guiado | Base `7f38b17`; este commit documental | Roteiro de 15 blocos salvo em `docs/PLANO_ALPHA_TEST_GUIADO_2026-12-16.md`, com PDF. Prevê Chrome visível via Playwright, dois simuladores, círculo/polígono, incidentes, agentes, avisos, relatórios e evidências por bloco. Execução desta rodada ainda pendente. Verificação inicial: frontend HTTP 200, prontidão HTTP 503 com banco indisponível. Worker automático atual usa provedor de simulação; LLM externo requer prova própria. |
+
 ---
 
 ## Apêndice A — Endpoints

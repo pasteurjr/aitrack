@@ -280,3 +280,7 @@ A [auditoria de 28/11/2026](docs/AUDITORIA_ESTADO_AITRACK_2026-11-28.md) definiu
 **Ambiente em 14/12/2026.** Conexão MySQL recuperada, backend reiniciado e interface aberta no Chrome. Conta inicial e vinte vínculos de fonte preparados para demonstração. A recepção operacional do Dirija Bem ainda está processando registros históricos.
 
 **Ambiente em 15/12/2026.** O simulador Dirija Bem que escrevia em pessoas reais foi interrompido. O Tracker continua ligado. API 5009 e interface 3003 acessíveis, backend com saída em `/dev/null`. O cadastro pessoal 1 possui viagem PUV7890 de hoje, com último ponto consultado às 14h19m33s. O Chrome informa ausência de telemetria recente. Próxima verificação do rastreamento pessoal é acompanhar a chegada de pontos atuais do celular. Os registros e vínculos históricos de demonstração ainda exigem revisão por origem.
+
+## 11. Alpha test guiado na máquina — 16/12/2026
+
+[Roteiro detalhado em 15 blocos](docs/PLANO_ALPHA_TEST_GUIADO_2026-12-16.md) e [PDF](docs/PLANO_ALPHA_TEST_GUIADO_2026-12-16.pdf). Esta contagem organiza a demonstração e não altera as 74 tarefas anteriores. Planejamento concluído; execução ao vivo desta rodada em 0/15. Primeiro bloco: recuperar conexão com o banco e confirmar o modo de simulação. Verificação inicial: interface HTTP 200 e prontidão HTTP 503 com `database=false`. Cada bloco registrará descrição, esperado, obtido, evidências, limitações e decisão no relatório incremental do alpha test. A chamada de modelo externo e a entrega em canal externo terão critérios próprios de comprovação.
