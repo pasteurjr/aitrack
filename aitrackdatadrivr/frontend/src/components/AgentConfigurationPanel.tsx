@@ -26,7 +26,8 @@ const autonomyOptions: Record<AutonomyLevel, { title: string; description: strin
   execute: { title: 'Agir dentro dos limites', description: 'Tornar elegíveis as ações permitidas, conforme risco, evidências e autorização.' },
 };
 const statusLabels: Record<string, string> = { draft: 'Rascunho', active: 'Ativa', superseded: 'Substituída', retired: 'Encerrada' };
-const providerLabels: Record<string, string> = { 'simulation-rules': 'Regras locais de teste', anthropic: 'Anthropic', openai: 'OpenAI' };
+const providerLabels: Record<string, string> = { 'simulation-rules': 'Regras locais de teste', anthropic: 'Anthropic', deepseek: 'DeepSeek', openai: 'OpenAI' };
+const providerModels: Record<string, string> = { 'simulation-rules': 'rules-v1', anthropic: 'claude-sonnet-5-5', deepseek: 'deepseek-flash' };
 type Target = VehicleInMonitor & { id?: number; placa?: string | null; codusu_dirijabem?: number | null };
 
 export default function AgentConfigurationPanel({ onOpenMonitor }: { onOpenMonitor?: (id: number) => void }) {
@@ -211,11 +212,11 @@ export default function AgentConfigurationPanel({ onOpenMonitor }: { onOpenMonit
 
         <section className="agent-config-section" aria-labelledby="agent-model-title">
           <div className="agent-config-section-title"><span>4</span><div><h2 id="agent-model-title">Como a análise será feita</h2><p>Escolha regras de teste ou um provedor de modelo de linguagem.</p></div></div>
-          <div className="agent-config-grid"><label className="agent-config-field">Provedor<select value={provider} onChange={event => { const value = event.target.value; setProvider(value); setModel(value === 'simulation-rules' ? 'rules-v1' : ''); }} required>
-            <option value="">Selecione o provedor</option><option value="simulation-rules">Regras locais de teste</option><option value="anthropic">Anthropic — modelo de linguagem</option><option value="openai">OpenAI — modelo de linguagem</option>
+          <div className="agent-config-grid"><label className="agent-config-field">Provedor<select value={provider} onChange={event => { const value = event.target.value; setProvider(value); setModel(providerModels[value] || ''); }} required>
+            <option value="">Selecione o provedor</option><option value="simulation-rules">Regras locais de teste</option><option value="anthropic">Anthropic — Claude Sonnet 5.5</option><option value="deepseek">DeepSeek — V4.1 Flash</option><option value="openai">OpenAI — modelo de linguagem</option>
           </select></label><label className="agent-config-field">Modelo<input value={model} onChange={event => setModel(event.target.value)} readOnly={provider === 'simulation-rules'} required placeholder="Identificador do modelo habilitado" /></label></div>
           {provider === 'simulation-rules' && <p className="agent-config-help">A triagem usa regras predefinidas e não chama um modelo de linguagem. As instruções não transformam essas regras em uma IA externa.</p>}
-          {provider && provider !== 'simulation-rules' && <p className="agent-config-warning">O provedor precisa estar habilitado no ambiente. O fluxo automático de simulação pode usar fallback; confirme em Execuções IA qual provedor realmente respondeu.</p>}
+          {provider && provider !== 'simulation-rules' && <p className="agent-config-warning">A análise externa depende de chave e integração habilitadas no ambiente. Confirme em Execuções IA o provedor e o modelo que realmente responderam. As ações desta versão continuam em simulação.</p>}
           <details className="agent-config-advanced"><summary>Limites da análise</summary><div className="agent-config-grid">
             <label className="agent-config-field">Tempo máximo da análise (segundos)<input type="number" min="1" max="300" value={timeout} onChange={event => setTimeoutValue(Number(event.target.value))} /></label>
             <label className="agent-config-field">Registros de contexto por consulta<input type="number" min="1" max="500" value={contextLimit} onChange={event => setContextLimit(Number(event.target.value))} /></label>

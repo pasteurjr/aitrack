@@ -40,13 +40,15 @@ def test_worker_collects_allowed_context_calls_provider_and_completes(monkeypatc
     repo=Repo(work());tools=Tools();captured={}
     permissions={'vehicle.get':ToolPermission(1,'vehicle.get',('vehicle_id',),('tracker','dirijabem'),1)}
     monkeypatch.setattr('server.agent_analysis_worker.load_tool_policy',lambda _id:ToolPolicySet(7,permissions))
-    provider=SimpleNamespace(generate_decision=lambda request:(captured.update(request=request) or SimpleNamespace(provider_request_id='p1',fallback_used=False,fallback_reason=None,decision=decision(),input_tokens=10,output_tokens=20,cost_usd=.01)))
+    provider=SimpleNamespace(generate_decision=lambda request:(captured.update(request=request) or SimpleNamespace(provider='test',model='test-model-resolved',provider_request_id='p1',fallback_used=False,fallback_reason=None,decision=decision(),input_tokens=10,output_tokens=20,cost_usd=.01)))
     create=lambda key,payload:(captured.update(key=key,payload=payload) or {'id':5,'public_id':'run-5','version':1})
     finish=lambda public,payload:(captured.update(public=public,finish=payload) or {'id':5})
     result=AgentAnalysisWorker('worker-1',repo,lambda _config:provider,tools,create,finish,clock=lambda:1).process_one()
     assert result=={'job_id':3,'run_id':5,'status':'completed'} and repo.completed==[(3,'worker-1',5)]
     assert [call[0] for call in tools.calls]==['vehicle.get']
     assert captured['payload']['incident_id']==9 and captured['finish']['decision']['confidence']==.8
+    assert captured['finish']['output']['decision_provider']=='test'
+    assert captured['finish']['output']['resolved_model']=='test-model-resolved'
 
 
 def test_worker_requeues_explicit_failure_without_fabricating_decision(monkeypatch):

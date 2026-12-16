@@ -21,7 +21,7 @@ Chrome instalado nesta máquina, janela visível e maximizada, controlada por Pl
 | 9/15 | Provocar violações e medir detecção | Trajetória TCP enviada ao alvo de teste 83. Consulta não encontrou pontos persistidos; consultas Tracker lentas e conexões acumuladas observadas. | Bloqueado. B09-gabarito-trajeto.json. |
 | 10/15 | Conferir monitor e seus alvos | Monitor 27 criado e vinculado aos alvos Tracker 1 e 83 e motorista 21. A nova configuração apresenta os três alvos obtidos da API. | Escopo confirmado; percurso do painel de monitores ainda pendente. |
 | 11/15 | Configurar e ativar agente | Agente ALPHA criado, versão 1 ativa, três consultas e autonomia persistidas. Após revisão de usabilidade, versão 2 salva como rascunho e confirmada na API. | Configuração comprovada. B11 e AGENTES-UX-versoes-confirmadas.json. |
-| 12/15 | Execução do agente e modelo externo | Execução por incidente ainda não demonstrada, dependente da recepção. Chaves externas ausentes. | Bloqueado. |
+| 12/15 | Execução do agente e modelo externo | Após fornecimento das chaves, Anthropic Sonnet 5.5 e DeepSeek V4.1 Flash concluíram análises manuais do incidente sintético 9744, execuções 11 e 13. Respostas, tokens e provedores efetivos exibidos no Chrome. | Parcial. Chamada externa e gravação comprovadas; disparo automático do trajeto controlado ainda pendente. LLM-reais.json e capturas LLM. |
 | 13–15/15 | Avisos, relatórios e encerramento | Pendentes; demonstração pausada para correção de usabilidade. | Pendente. |
 
 ## Achados em investigação
@@ -42,3 +42,7 @@ O usuário interrompeu a demonstração para pedir melhoria da configuração de
 O envio TCP controlado não comprovou persistência dos pontos na consulta executada. Havia diversas consultas `positions/latest` sobre Tracker com ordenação por DATAHORA e duração acima de sete minutos, além de conexões de recepção acumuladas. O cenário de violação e reação do agente não está aprovado. Investigar a consulta e a recepção antes de repetir.
 
 Criação das duas geometrias e suas atribuições confirmadas pela API. Nenhum modelo externo foi validado nesta rodada; chaves Anthropic/OpenAI ausentes no ambiente consultado. A demonstração segue pausada para a revisão solicitada pelo usuário.
+
+## Atualização após fornecimento das chaves
+
+Anthropic e DeepSeek configurados com validação real concluída por acionamento manual, conforme `VALIDACAO_ANTHROPIC_DEEPSEEK_2026-12-16.md`. Esse resultado substitui a limitação anterior de chaves ausentes. O modo misto do ambiente, o fluxo de recepção e a revisão da concorrência do ledger continuam pendentes.

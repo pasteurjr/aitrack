@@ -125,7 +125,8 @@ def analyze_review(review_id, agent_key, *, tenant_id=None):
             raise ValueError('O agente excedeu o limite de ações da configuração')
         return finish_run(run['public_id'], {
             'status': 'succeeded', 'expected_version': run['version'], 'decision': result.decision,
-            'output': {'provider_request_id': result.provider_request_id},
+            'output': {'provider_request_id': result.provider_request_id,
+                       'decision_provider': result.provider, 'resolved_model': result.model},
             'input_tokens': result.input_tokens, 'output_tokens': result.output_tokens,
         })
     except Exception:

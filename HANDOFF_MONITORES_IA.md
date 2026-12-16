@@ -1217,6 +1217,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-16 | Usabilidade da configuração de agentes | Checkpoint `85286ea` | Formulário em cinco seções, alvos reais por monitor, consultas e ações compreensíveis, resumo e configuração em uso. Chrome confirmou dois Tracker e um motorista Dirija Bem no agente ALPHA, versão 1 ativa e versão 2 salva como rascunho. 114 testes frontend, TypeScript e build aprovados. Larguras 390/768/1280/1854 sem transbordamento. Relatório `docs/VALIDACAO_UX_AGENTES_2026-12-16.md`. Alpha pausado a pedido do usuário; recepção Tracker e LLM externo ainda pendentes. |
 
+| 2026-12-16 | Anthropic Sonnet 5.5 e DeepSeek V4.1 Flash reais | Checkpoint `dd338b2` | Chaves privadas configuradas, DeepSeek integrado e Sonnet ajustado à API. Modelos confirmados por consulta autenticada. Duas análises manuais do incidente sintético 9744 concluídas e exibidas no Chrome: execuções 11 e 13, sem fallback. Evidências com fuso normalizadas para DATETIME mantendo JSON original. Opt-in permite LLM real em simulação, preservando ações simuladas. 647 backend e 117 frontend aprovados, TypeScript e build. Deadlock na tentativa concorrente inicial do ledger registrado para revisão; teste final sequenciado. Relatório `docs/VALIDACAO_ANTHROPIC_DEEPSEEK_2026-12-16.md`. |
+
 ---
 
 ## Apêndice A — Endpoints

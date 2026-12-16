@@ -17,3 +17,14 @@ test('renders a persisted simulation receipt independently of the proposed actio
  fireEvent.click(await screen.findByText(/monitor-1/));
  expect(screen.getByRole('region',{name:'Recibos simulados'})).toHaveTextContent('notify_operator');
 });
+
+
+test('separa modelo configurado do modelo efetivo e mostra identificador da chamada', async () => {
+ api.getAll.mockResolvedValue({data:{runs:[{...run,provider_code:'anthropic',model_code:'modelo-configurado',
+  output:{decision_provider:'anthropic',resolved_model:'claude-sonnet-5-5',provider_request_id:'msg-validacao-real'}}]}} as any);
+ render(<AgentRunsPanel/>);
+ fireEvent.click(await screen.findByText(/monitor-1/));
+ expect(screen.getByText('anthropic / modelo-configurado')).toBeInTheDocument();
+ expect(screen.getByText('anthropic / claude-sonnet-5-5')).toBeInTheDocument();
+ expect(screen.getByText('msg-validacao-real')).toBeInTheDocument();
+});

@@ -16,7 +16,7 @@ REQUIRED_LIMITS = {
     'max_context_events': (1, 500),
     'max_actions_per_run': (0, 20),
 }
-SUPPORTED_PROVIDERS = {'anthropic', 'openai', LOCAL_PROVIDER}
+SUPPORTED_PROVIDERS = {'anthropic', 'deepseek', 'openai', LOCAL_PROVIDER}
 
 
 def validate_activation_readiness(config: Dict, autonomy: Optional[Dict]):

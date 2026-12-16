@@ -1,0 +1,137 @@
+{
+  "generated_at": "2026-12-16T20:28:48.427698+00:00",
+  "trigger": "manual",
+  "actions_mode": "simulation",
+  "results": [
+    {
+      "provider": "anthropic",
+      "requested_model": "claude-sonnet-5-5",
+      "resolved_model": "claude-sonnet-5-5",
+      "agent_key": "alpha-anthropic-20261216",
+      "config_id": 11,
+      "run_id": 11,
+      "incident_id": 9744,
+      "provider_request_id": "msg_011Ci62zRb7Q2uGLF6XKe6Y5",
+      "input_tokens": 1647,
+      "output_tokens": 929,
+      "latency_ms": 10688,
+      "fallback_used": false,
+      "decision": {
+        "schema_version": "vehicle-monitoring-decision.v1",
+        "classification": "attention",
+        "confidence": 0.6,
+        "summary": "O rastreador registrou uma curva acentuada (variação de rumo de 178,9° em cerca de 19,8 s, taxa de 9,02°/s) a 57,4 km/h às 22:28:16. A evidência é de uma única fonte (tracker) e não há dados de outros sensores ou de contato com o condutor que indiquem roubo, colisão ou outra ocorrência. Trata-se de uma manobra atípica, possivelmente um retorno em U, que merece acompanhamento.",
+        "risk": {
+          "level": "medium",
+          "score": 40,
+          "rationale": "Manobra brusca em velocidade moderada, classificada com severidade alta pelo rastreador, porém sem eventos correlatos (parada abrupta, desvio de rota, violação de geocerca ou alerta de pânico) nas evidências fornecidas."
+        },
+        "evidence": [
+          {
+            "source": "tracker",
+            "type": "sharp_turn",
+            "ref": "incident:9744",
+            "summary": "Curva acentuada com mudança de rumo de 233,9° para 55,0° (178,9°) a 57,4 km/h, taxa de 9,02°/s, severidade alta.",
+            "observed_at": "2026-11-19T22:28:16.597107"
+          },
+          {
+            "source": "tracker",
+            "type": "position",
+            "ref": "device:SIM-1000",
+            "summary": "Posição no momento do evento: lat -23,59582, lon -46,67335; dispositivo com telemetria sintética (demonstração).",
+            "observed_at": "2026-11-19T22:28:16.597107"
+          },
+          {
+            "source": "system",
+            "type": "episode",
+            "ref": "episode:c622f020-c57c-5633-900f-d5c01b033133",
+            "summary": "Episódio em estado 'started', com 19,831 s decorridos; incidente com status 'new' e ainda sem evolução observada.",
+            "observed_at": "2026-11-19T22:28:16.597107"
+          }
+        ],
+        "proposed_actions": [
+          {
+            "type": "monitor",
+            "priority": "normal",
+            "rationale": "Acompanhar a telemetria subsequente (velocidade, rumo, paradas e geocercas) para verificar se a manobra foi isolada ou parte de um padrão anômalo.",
+            "requires_approval": false
+          },
+          {
+            "type": "notify_operator",
+            "priority": "normal",
+            "rationale": "Avisar o operador sobre a curva acentuada para avaliação humana, já que a evidência é de fonte única e inconclusiva.",
+            "requires_approval": false
+          }
+        ],
+        "human_review": {
+          "required": true,
+          "reason": "Evidência única e insuficiente para distinguir manobra legítima (retorno) de comportamento anômalo; severidade alta reportada pelo tracker exige validação do operador.",
+          "deadline_seconds": 900
+        }
+      },
+      "status": "succeeded"
+    },
+    {
+      "provider": "deepseek",
+      "requested_model": "deepseek-flash",
+      "resolved_model": "deepseek-flash",
+      "agent_key": "alpha-deepseek-20261216",
+      "config_id": 12,
+      "run_id": 13,
+      "incident_id": 9744,
+      "provider_request_id": "443f5bb4-8d70-4d21-af51-72eecb4b7bdf",
+      "input_tokens": 1212,
+      "output_tokens": 515,
+      "latency_ms": 6334,
+      "fallback_used": false,
+      "decision": {
+        "schema_version": "vehicle-monitoring-decision.v1",
+        "classification": "attention",
+        "confidence": 0.55,
+        "summary": "Telemetria sintética do rastreador registra curva acentuada (variação de rumo de 178,9° e taxa de giro de 9,02°/s) a 57,4 km/h, com severidade alta. Há apenas um evento isolado, sem outras fontes corroborando ou indicação de roubo/incidente. Classificação como atenção, com revisão humana recomendada.",
+        "risk": {
+          "level": "medium",
+          "score": 45,
+          "rationale": "Manobra abrupta em velocidade moderada pode indicar evasão ou perda de controle, mas a evidência é única, sintética e sem confirmação de incidente real."
+        },
+        "evidence": [
+          {
+            "source": "tracker",
+            "type": "sharp_turn",
+            "ref": "incident:9744",
+            "summary": "Evento sharp_turn em SIM-1000: heading 233,9° para 55,0° (Δ178,9°), taxa 9,02°/s, velocidade 57,4 km/h, severidade high.",
+            "observed_at": "2026-11-19T22:28:16.597107"
+          },
+          {
+            "source": "system",
+            "type": "episode_state",
+            "ref": "episode:c622f020-c57c-5633-900f-d5c01b033133",
+            "summary": "Episódio iniciado há 19,831 s, estado 'started', sem eventos subsequentes registrados.",
+            "observed_at": "2026-11-19T22:28:16.597107"
+          },
+          {
+            "source": "system",
+            "type": "context",
+            "ref": "target:SIM-1000",
+            "summary": "Alvo sintético (vehicle_id 1) em modo de simulação; nenhuma ação foi enviada.",
+            "observed_at": null
+          }
+        ],
+        "proposed_actions": [
+          {
+            "type": "monitor",
+            "priority": "normal",
+            "rationale": "Acompanhar a telemetria do dispositivo SIM-1000 por curto período para verificar se há eventos subsequentes ou padrão de manobra recorrente antes de qualquer escalonamento.",
+            "requires_approval": false
+          }
+        ],
+        "human_review": {
+          "required": true,
+          "reason": "Evidência única de fonte sintética, sem corroboração; severidade alta exige validação humana antes de qualquer comunicação ao proprietário ou autoridades.",
+          "deadline_seconds": 900
+        }
+      },
+      "status": "succeeded"
+    }
+  ]
+}

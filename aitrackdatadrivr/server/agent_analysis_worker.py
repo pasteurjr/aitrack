@@ -3,6 +3,7 @@
 from datetime import datetime
 import json
 import logging
+import os
 import threading
 import time
 from typing import Callable
@@ -293,6 +294,7 @@ class AgentAnalysisWorker:
             finish_payload = {
                 'status':'succeeded','expected_version':run['version'],
                 'output':{'provider_request_id':result.provider_request_id,
+                          'decision_provider':result.provider,'resolved_model':result.model,
                           'fallback_used':result.fallback_used,
                           'fallback_reason':result.fallback_reason},
                 'decision':decision,'latency_ms':latency,
@@ -332,6 +334,9 @@ def simulation_provider(config):
     code = config['provider_code']
     if code == LOCAL_PROVIDER:
         return SimulationRulesProvider()
+    # Opt-in explícito permite analisar com LLM real mantendo as ações simuladas.
+    if os.getenv('AITRACK_EXTERNAL_AI_IN_SIMULATION', '0') == '1':
+        return resilient_provider(config)
     return SimulationFallbackProvider(code)
 
 

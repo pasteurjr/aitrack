@@ -78,14 +78,14 @@ def _schema_prompt(request: DecisionRequest) -> str:
 
 
 def _validated_result(provider: str, request: DecisionRequest, raw_text: str,
-                      request_id=None, input_tokens=None, output_tokens=None):
+                      request_id=None, input_tokens=None, output_tokens=None, resolved_model=None):
     try:
         value = json.loads(raw_text)
         canonical, digest = canonical_decision(value)
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
         raise ProviderResponseError(f'Resposta de {provider} não atende ao contrato v1') from exc
     return DecisionResult(
-        provider=provider, model=request.model, provider_request_id=request_id,
+        provider=provider, model=resolved_model or request.model, provider_request_id=request_id,
         decision=value, canonical_json=canonical, decision_sha256=digest,
         input_tokens=input_tokens, output_tokens=output_tokens,
     )
@@ -99,18 +99,25 @@ class AnthropicDecisionProvider:
             raise ProviderConfigurationError('ANTHROPIC_API_KEY não configurada')
         if client is None:
             from anthropic import Anthropic
-            client = Anthropic(api_key=api_key)
+            client = Anthropic(api_key=api_key, max_retries=0)
         self.client = client
 
     def generate_decision(self, request: DecisionRequest) -> DecisionResult:
         try:
+            # Sonnet 5.5 rejeita temperature e usa between_tools para evitar
+            # raciocínio inicial nesta triagem curta, conforme sua API oficial.
+            parameters = {'temperature': request.temperature}
+            if request.model.startswith('claude-sonnet-5-5'):
+                parameters = {'extra_body': {
+                    'thinking': {'type': 'between_tools'}, 'output_config': {'effort': 'low'},
+                }}
             response = self.client.messages.create(
                 model=request.model,
                 max_tokens=request.max_output_tokens,
-                temperature=request.temperature,
                 timeout=request.timeout_seconds,
                 system=request.instructions,
                 messages=[{'role': 'user', 'content': _schema_prompt(request)}],
+                **parameters,
             )
             text = ''.join(
                 block.text for block in response.content
@@ -120,6 +127,7 @@ class AnthropicDecisionProvider:
             return _validated_result(
                 self.provider_code, request, text, getattr(response, 'id', None),
                 getattr(usage, 'input_tokens', None), getattr(usage, 'output_tokens', None),
+                getattr(response, 'model', None),
             )
         except ProviderError:
             raise
@@ -161,6 +169,50 @@ class OpenAIDecisionProvider:
             raise ProviderError(f'Falha no provedor {self.provider_code}') from exc
 
 
+class DeepSeekDecisionProvider:
+    """Chat compatível com OpenAI, com JSON e raciocínio inicial desativado."""
+    provider_code = 'deepseek'
+
+    def __init__(self, api_key: str, client=None, base_url='https://api.deepseek.com'):
+        if not api_key:
+            raise ProviderConfigurationError('DEEPSEEK_API_KEY não configurada')
+        base_url = base_url.rstrip('/')
+        # A chave do provedor só pode ser enviada ao endpoint oficial.
+        if base_url not in {'https://api.deepseek.com', 'https://api.deepseek.com/v1'}:
+            raise ProviderConfigurationError('Endpoint DeepSeek inválido')
+        if client is None:
+            from openai import OpenAI
+            client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+        self.client = client
+
+    def generate_decision(self, request: DecisionRequest) -> DecisionResult:
+        try:
+            response = self.client.chat.completions.create(
+                model=request.model,
+                messages=[{'role': 'system', 'content': request.instructions},
+                          {'role': 'user', 'content': _schema_prompt(request)}],
+                max_tokens=request.max_output_tokens,
+                response_format={'type': 'json_object'},
+                extra_body={'thinking': {'type': 'disabled'}},
+                timeout=request.timeout_seconds,
+            )
+            if not response.choices or response.choices[0].finish_reason != 'stop':
+                raise ProviderResponseError('Resposta DeepSeek incompleta')
+            content = response.choices[0].message.content
+            if not isinstance(content, str) or not content.strip():
+                raise ProviderResponseError('Resposta DeepSeek vazia')
+            usage = getattr(response, 'usage', None)
+            return _validated_result(
+                self.provider_code, request, content, getattr(response, 'id', None),
+                getattr(usage, 'prompt_tokens', None), getattr(usage, 'completion_tokens', None),
+                getattr(response, 'model', None),
+            )
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderError('Falha no provedor deepseek') from exc
+
+
 class DeterministicDecisionProvider:
     """Somente testes; factory exige opt-in explícito para impedir uso silencioso."""
     provider_code = 'deterministic-test'
@@ -182,4 +234,9 @@ def create_provider(provider_code: str, environ: Mapping[str, str] = os.environ,
         return AnthropicDecisionProvider(environ.get('ANTHROPIC_API_KEY', ''), client)
     if code == 'openai':
         return OpenAIDecisionProvider(environ.get('OPENAI_API_KEY', ''), client)
+    if code == 'deepseek':
+        return DeepSeekDecisionProvider(
+            environ.get('DEEPSEEK_API_KEY', ''), client,
+            environ.get('DEEPSEEK_BASE_URL') or environ.get('DEEPSEEK_API_BASE') or 'https://api.deepseek.com',
+        )
     raise ProviderConfigurationError(f'Provedor não suportado: {code or "ausente"}')

@@ -7,6 +7,7 @@ from server.ai_provider import (
     AnthropicDecisionProvider,
     DecisionRequest,
     DeterministicDecisionProvider,
+    DeepSeekDecisionProvider,
     OpenAIDecisionProvider,
     ProviderConfigurationError,
     ProviderResponseError,
@@ -79,7 +80,7 @@ def test_openai_adapter_uses_responses_api_configured_model_and_no_storage():
     assert result.provider == 'openai' and result.provider_request_id == 'resp-1'
 
 
-@pytest.mark.parametrize('adapter', ['anthropic', 'openai'])
+@pytest.mark.parametrize('adapter', ['anthropic', 'openai', 'deepseek'])
 def test_factory_requires_secret_and_never_falls_back(adapter):
     with pytest.raises(ProviderConfigurationError):
         create_provider(adapter, {})
@@ -87,7 +88,7 @@ def test_factory_requires_secret_and_never_falls_back(adapter):
 
 def test_factory_rejects_unknown_provider():
     with pytest.raises(ProviderConfigurationError, match='não suportado'):
-        create_provider('deepseek', {'DEEPSEEK_API_KEY': 'secret'})
+        create_provider('unsupported', {})
 
 
 @pytest.mark.parametrize('provider_class', [AnthropicDecisionProvider, OpenAIDecisionProvider])
@@ -118,3 +119,63 @@ def test_prompt_does_not_claim_actions_were_executed():
     prompt = calls[0]['messages'][0]['content']
     assert 'Não afirme que uma ação foi executada' in prompt
     assert 'incident_id' in prompt
+
+
+def test_sonnet_55_omits_unsupported_temperature_and_limits_upfront_thinking():
+    calls = []
+    response = SimpleNamespace(id='sonnet-55', model='claude-sonnet-5-5',
+        content=[SimpleNamespace(type='text', text=json.dumps(decision()))], usage=None)
+    client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: calls.append(kwargs) or response))
+    result = AnthropicDecisionProvider('secret', client).generate_decision(request('claude-sonnet-5-5'))
+    assert 'temperature' not in calls[0]
+    assert calls[0]['extra_body'] == {'thinking': {'type': 'between_tools'}, 'output_config': {'effort': 'low'}}
+    assert result.model == 'claude-sonnet-5-5'
+
+
+def deepseek_client(content=None, finish_reason='stop'):
+    calls = []
+    response = SimpleNamespace(id='deepseek-request', model='deepseek-flash',
+        choices=[SimpleNamespace(finish_reason=finish_reason, message=SimpleNamespace(content=content))],
+        usage=SimpleNamespace(prompt_tokens=120, completion_tokens=80))
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
+        create=lambda **kwargs: calls.append(kwargs) or response)))
+    return client, calls
+
+
+def test_deepseek_chat_normalizes_usage_and_requires_json_without_thinking():
+    client, calls = deepseek_client(json.dumps(decision()))
+    provider = create_provider('deepseek', {'DEEPSEEK_API_KEY': 'secret'}, client)
+    result = provider.generate_decision(request('deepseek-flash'))
+    assert calls[0]['model'] == 'deepseek-flash'
+    assert calls[0]['response_format'] == {'type': 'json_object'}
+    assert calls[0]['extra_body'] == {'thinking': {'type': 'disabled'}}
+    assert calls[0]['timeout'] == 20 and calls[0]['max_tokens'] == 1000
+    assert 'proposed_actions' in calls[0]['messages'][1]['content']
+    assert result.provider == 'deepseek' and result.provider_request_id == 'deepseek-request'
+    assert (result.input_tokens, result.output_tokens) == (120, 80)
+
+
+@pytest.mark.parametrize(('content', 'stop'), [('{}', 'stop'), ('not-json', 'stop'), (' ', 'stop'), (None, 'stop'), ('{}', 'length')])
+def test_deepseek_rejects_empty_invalid_and_truncated_decisions(content, stop):
+    client, _ = deepseek_client(content, stop)
+    with pytest.raises(ProviderResponseError):
+        DeepSeekDecisionProvider('secret', client).generate_decision(request('deepseek-flash'))
+
+
+def test_deepseek_does_not_send_key_to_an_untrusted_endpoint():
+    with pytest.raises(ProviderConfigurationError, match='Endpoint'):
+        create_provider('deepseek', {'DEEPSEEK_API_KEY': 'secret', 'DEEPSEEK_BASE_URL': 'https://untrusted.invalid'})
+
+
+def test_external_ai_in_simulation_requires_explicit_opt_in(monkeypatch):
+    from server import agent_analysis_worker as worker
+    calls = []
+    marker = object()
+    monkeypatch.setattr(worker, 'resilient_provider', lambda config: calls.append(config) or marker)
+    monkeypatch.setenv('AITRACK_EXTERNAL_AI_IN_SIMULATION', '0')
+    assert worker.simulation_provider({'provider_code': 'deepseek'}).provider_code == 'deepseek'
+    assert calls == []
+    monkeypatch.setenv('AITRACK_EXTERNAL_AI_IN_SIMULATION', '1')
+    assert worker.simulation_provider({'provider_code': 'deepseek'}) is marker
+    assert calls == [{'provider_code': 'deepseek'}]
+    assert worker.simulation_provider({'provider_code': 'simulation-rules'}).provider_code == 'simulation-rules'

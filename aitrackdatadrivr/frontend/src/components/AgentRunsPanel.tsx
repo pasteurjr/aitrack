@@ -23,6 +23,9 @@ function RunDetail({run}:{run:AgentRun}) {
     <h3>Execução</h3>
     <dl>
      <dt>Provedor/modelo configurados</dt><dd>{run.provider_code} / {run.model_code}</dd>
+     <dt>Provedor e modelo que responderam</dt><dd>{typeof run.output?.decision_provider === 'string' && typeof run.output?.resolved_model === 'string'
+       ? `${run.output.decision_provider} / ${run.output.resolved_model}` : 'Não informados nesta execução'}</dd>
+     <dt>Identificador da chamada</dt><dd>{typeof run.output?.provider_request_id === 'string' ? run.output.provider_request_id : 'Não informado'}</dd>
      <dt>Tokens</dt><dd>{run.input_tokens??'—'} entrada / {run.output_tokens??'—'} saída</dd>
      <dt>Erro</dt><dd>{run.error_code ? `${run.error_code}: ${run.error_message||''}` : 'Nenhum'}</dd>
     </dl>

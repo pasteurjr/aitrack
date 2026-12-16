@@ -103,3 +103,11 @@ test('carrega a versão ativa como base sem alterar a versão em uso ou ativar i
   expect(api.create).not.toHaveBeenCalled();
   expect(api.activate).not.toHaveBeenCalled();
 });
+
+
+test.each([['anthropic','claude-sonnet-5-5'],['deepseek','deepseek-flash']])('seleciona modelo inicial do provedor %s', async (provider, model) => {
+  render(<AgentConfigurationPanel />);
+  fireEvent.change(await screen.findByLabelText('Provedor'), { target: { value: provider } });
+  expect(screen.getByLabelText('Modelo')).toHaveValue(model);
+  expect(screen.getByText(/As ações desta versão continuam em simulação/)).toBeInTheDocument();
+});
