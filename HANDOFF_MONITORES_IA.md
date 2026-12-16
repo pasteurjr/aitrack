@@ -1215,6 +1215,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-16 | Planejamento do alpha test guiado | Base `7f38b17`; este commit documental | Roteiro de 15 blocos salvo em `docs/PLANO_ALPHA_TEST_GUIADO_2026-12-16.md`, com PDF. Prevê Chrome visível via Playwright, dois simuladores, círculo/polígono, incidentes, agentes, avisos, relatórios e evidências por bloco. Execução desta rodada ainda pendente. Verificação inicial: frontend HTTP 200, prontidão HTTP 503 com banco indisponível. Worker automático atual usa provedor de simulação; LLM externo requer prova própria. |
 
+| 2026-12-16 | Usabilidade da configuração de agentes | Checkpoint `85286ea` | Formulário em cinco seções, alvos reais por monitor, consultas e ações compreensíveis, resumo e configuração em uso. Chrome confirmou dois Tracker e um motorista Dirija Bem no agente ALPHA, versão 1 ativa e versão 2 salva como rascunho. 114 testes frontend, TypeScript e build aprovados. Larguras 390/768/1280/1854 sem transbordamento. Relatório `docs/VALIDACAO_UX_AGENTES_2026-12-16.md`. Alpha pausado a pedido do usuário; recepção Tracker e LLM externo ainda pendentes. |
+
 ---
 
 ## Apêndice A — Endpoints

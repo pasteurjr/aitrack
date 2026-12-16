@@ -1,0 +1,176 @@
+{
+  "configurations": [
+    {
+      "activated_at": null,
+      "active_key": null,
+      "agent_id": 6,
+      "agent_key": "alpha-20261216",
+      "autonomy_policy": {
+        "allowed_autonomous_actions": [
+          "notify_operator",
+          "review_geofence"
+        ],
+        "autonomy_level": "execute",
+        "execution_mode": "simulation",
+        "id": 5,
+        "max_autonomous_risk": "medium"
+      },
+      "change_reason": "ALPHA-20261216 clareza da missão e validação da nova interface",
+      "content_sha256": "51000595995e8035f7c7e1a7a1c386a0d3be07661762321d2efe777543561b3e",
+      "created_at": "2026-12-16T15:31:28.174366",
+      "created_by": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+      "decision_policy": {
+        "require_evidence": true,
+        "temperature": 0
+      },
+      "display_name": "ALPHA 20261216 Monitor das duas fontes",
+      "id": 10,
+      "instructions": "Consulte a última posição, o trajeto e as cercas do alvo autorizado. Identifique a fonte e a hora das evidências. Explique o risco, encaminhe casos incertos ou críticos ao operador e registre somente ações permitidas de simulação.",
+      "limits": {
+        "max_actions_per_run": 1,
+        "max_context_events": 100,
+        "timeout_seconds": 30
+      },
+      "model_code": "rules-v1",
+      "monitor_id": 27,
+      "objective": "Acompanhar os veículos Tracker e motoristas Dirija Bem do monitor, analisar ocorrências de direção perigosa e cerca e orientar o atendimento da central.",
+      "provider_code": "simulation-rules",
+      "status": "draft",
+      "superseded_at": null,
+      "tool_policies": [
+        {
+          "constraints": {
+            "allowed_arguments": [
+              "limit",
+              "vehicle_id"
+            ],
+            "allowed_sources": [
+              "dirijabem",
+              "tracker"
+            ],
+            "max_limit": 100
+          },
+          "id": 5,
+          "tool_name": "geofence.list_for_vehicle"
+        },
+        {
+          "constraints": {
+            "allowed_arguments": [
+              "limit",
+              "vehicle_id"
+            ],
+            "allowed_sources": [
+              "dirijabem",
+              "tracker"
+            ],
+            "max_limit": 100
+          },
+          "id": 6,
+          "tool_name": "position.history"
+        },
+        {
+          "constraints": {
+            "allowed_arguments": [
+              "vehicle_id"
+            ],
+            "allowed_sources": [
+              "dirijabem",
+              "tracker"
+            ],
+            "max_limit": 1
+          },
+          "id": 7,
+          "tool_name": "position.latest"
+        }
+      ],
+      "version_number": 2
+    },
+    {
+      "activated_at": "2026-12-16T15:18:03.249285",
+      "active_key": "6",
+      "agent_id": 6,
+      "agent_key": "alpha-20261216",
+      "autonomy_policy": {
+        "allowed_autonomous_actions": [
+          "notify_operator",
+          "review_geofence"
+        ],
+        "autonomy_level": "execute",
+        "execution_mode": "simulation",
+        "id": 4,
+        "max_autonomous_risk": "medium"
+      },
+      "change_reason": "ALPHA-20261216 demonstração operacional com alvos sintéticos",
+      "content_sha256": "254119707cb50a49560d3ed5eafcfb9b77f334f5c054c5fb190e7e0558fbb2fc",
+      "created_at": "2026-12-16T15:17:34.032258",
+      "created_by": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+      "decision_policy": {
+        "require_evidence": true,
+        "temperature": 0
+      },
+      "display_name": "ALPHA 20261216 Monitor das duas fontes",
+      "id": 8,
+      "instructions": "Examine horários, origem e geometria. Explique evidências e incertezas. Encaminhe casos críticos para revisão humana. Registre somente ações autorizadas de simulação.",
+      "limits": {
+        "max_actions_per_run": 1,
+        "max_context_events": 100,
+        "timeout_seconds": 30
+      },
+      "model_code": "rules-v1",
+      "monitor_id": 27,
+      "objective": "Acompanhar os alvos ALPHA das duas fontes e revisar saídas de cerca usando apenas evidências persistidas.",
+      "provider_code": "simulation-rules",
+      "status": "active",
+      "superseded_at": null,
+      "tool_policies": [
+        {
+          "constraints": {
+            "allowed_arguments": [
+              "limit",
+              "vehicle_id"
+            ],
+            "allowed_sources": [
+              "dirijabem",
+              "tracker"
+            ],
+            "max_limit": 100
+          },
+          "id": 4,
+          "tool_name": "geofence.list_for_vehicle"
+        },
+        {
+          "constraints": {
+            "allowed_arguments": [
+              "limit",
+              "vehicle_id"
+            ],
+            "allowed_sources": [
+              "dirijabem",
+              "tracker"
+            ],
+            "max_limit": 100
+          },
+          "id": 3,
+          "tool_name": "position.history"
+        },
+        {
+          "constraints": {
+            "allowed_arguments": [
+              "vehicle_id"
+            ],
+            "allowed_sources": [
+              "dirijabem",
+              "tracker"
+            ],
+            "max_limit": 1
+          },
+          "id": 2,
+          "tool_name": "position.latest"
+        }
+      ],
+      "version_number": 1
+    }
+  ],
+  "count": 2,
+  "schema_version": "agent-configurations.v1"
+}

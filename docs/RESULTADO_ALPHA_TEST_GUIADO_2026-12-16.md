@@ -17,8 +17,12 @@ Chrome instalado nesta máquina, janela visível e maximizada, controlada por Pl
 | 5/15 | Dirija Bem pessoal e simulado separados | Ainda pendente nesta rodada. | Pendente. |
 | 6/15 | Sensores e estado patrimonial | Ainda pendente. | Pendente. |
 | 7/15 | Desenhar e persistir círculo e atribuição | Desenhado com mouse e salvo ALPHA-20261216-CIRCULO, ID 190, UUID 77fa6ef3-1f26-42ba-91ef-b67ba816046d, raio 1225,03 m. Reaberto com geometria v1. Atribuição 189, veículo operacional 1, SIM1000, confirmada pela API e pela interface. | Criação e atribuição aprovadas. B07-circulo-desenhado.png, B07-circulo-atribuido.png e B07-circulo-persistido.json. |
-| 8/15 | Desenhar e persistir polígono | Quatro vértices desenhados com mouse, polígono concluído e salvo. UUID 3246a5d7-231f-479a-bc49-caa6645f10a7. Atribuição ao motorista operacional 21 solicitada pela tela. | Criação comprovada; confirmar atribuição e persistência. B08-poligono-desenhado.png e B08-poligono-atribuido.png. |
-| 9–15/15 | Violações, monitores, agentes, avisos, relatórios e encerramento | Pendentes. | Pendente. |
+| 8/15 | Desenhar e persistir polígono | Quatro vértices desenhados com mouse, polígono concluído e salvo. UUID 3246a5d7-231f-479a-bc49-caa6645f10a7. Atribuição ao motorista operacional 21 solicitada pela tela. | Criação e atribuição confirmadas. B08-poligono-desenhado.png, B08-poligono-atribuido.png e B08-poligono-persistido.json. |
+| 9/15 | Provocar violações e medir detecção | Trajetória TCP enviada ao alvo de teste 83. Consulta não encontrou pontos persistidos; consultas Tracker lentas e conexões acumuladas observadas. | Bloqueado. B09-gabarito-trajeto.json. |
+| 10/15 | Conferir monitor e seus alvos | Monitor 27 criado e vinculado aos alvos Tracker 1 e 83 e motorista 21. A nova configuração apresenta os três alvos obtidos da API. | Escopo confirmado; percurso do painel de monitores ainda pendente. |
+| 11/15 | Configurar e ativar agente | Agente ALPHA criado, versão 1 ativa, três consultas e autonomia persistidas. Após revisão de usabilidade, versão 2 salva como rascunho e confirmada na API. | Configuração comprovada. B11 e AGENTES-UX-versoes-confirmadas.json. |
+| 12/15 | Execução do agente e modelo externo | Execução por incidente ainda não demonstrada, dependente da recepção. Chaves externas ausentes. | Bloqueado. |
+| 13–15/15 | Avisos, relatórios e encerramento | Pendentes; demonstração pausada para correção de usabilidade. | Pendente. |
 
 ## Achados em investigação
 
@@ -30,3 +34,11 @@ Chrome instalado nesta máquina, janela visível e maximizada, controlada por Pl
 ## Evidências
 
 Arquivos em `docs/evidencias/alpha-2026-12-16/`. Os JSONs preservam os identificadores sem credenciais, cookies ou tokens.
+
+## Interrupção e correção de usabilidade
+
+O usuário interrompeu a demonstração para pedir melhoria da configuração de agentes e explicação do escopo. A tela foi redesenhada e validada; resultado em `VALIDACAO_UX_AGENTES_2026-12-16.md`. O agente ALPHA está vinculado ao monitor 27 e aos alvos Tracker 1 e 83 e motorista 21. Versão 1 ativa e versão 2 rascunho, com três consultas e autonomia persistidas, confirmadas pela API.
+
+O envio TCP controlado não comprovou persistência dos pontos na consulta executada. Havia diversas consultas `positions/latest` sobre Tracker com ordenação por DATAHORA e duração acima de sete minutos, além de conexões de recepção acumuladas. O cenário de violação e reação do agente não está aprovado. Investigar a consulta e a recepção antes de repetir.
+
+Criação das duas geometrias e suas atribuições confirmadas pela API. Nenhum modelo externo foi validado nesta rodada; chaves Anthropic/OpenAI ausentes no ambiente consultado. A demonstração segue pausada para a revisão solicitada pelo usuário.
