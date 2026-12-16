@@ -1,0 +1,55 @@
+{
+  "geofence": {
+    "active_assignments": 1,
+    "atualizado_em": "2026-12-16T15:15:24.679097",
+    "atualizado_por": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+    "change_reason": "Criação visual no mapa",
+    "criado_em": "2026-12-16T15:15:24.679097",
+    "criado_por": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+    "descricao": null,
+    "geometry": {
+      "coordinates": [
+        [
+          [
+            -46.6646003723,
+            -23.5501058563
+          ],
+          [
+            -46.637134552,
+            -23.5501058563
+          ],
+          [
+            -46.637134552,
+            -23.5690001223
+          ],
+          [
+            -46.6646003723,
+            -23.5690001223
+          ],
+          [
+            -46.6646003723,
+            -23.5501058563
+          ]
+        ]
+      ],
+      "type": "Polygon"
+    },
+    "geometry_created_at": "2026-12-16T15:15:24.747557",
+    "geometry_created_by": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+    "geometry_hash": "0fba380ca151ad71f320184cbd769013f6e8047a8e0047f232ea12e19a1b354f",
+    "geometry_type": "polygon",
+    "geometry_version": 1,
+    "geometry_version_id": 213,
+    "id": 191,
+    "nome": "ALPHA-20261216-POLIGONO",
+    "owner_ref": null,
+    "public_id": "3246a5d7-231f-479a-bc49-caa6645f10a7",
+    "radius_meters": null,
+    "regra": "allowed",
+    "status": "active",
+    "valid_from": "2026-12-16T15:15:24.747557",
+    "valid_to": null,
+    "version": 1
+  },
+  "schema_version": "geofence-detail.v1"
+}

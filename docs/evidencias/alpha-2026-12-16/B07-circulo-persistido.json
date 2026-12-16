@@ -1,0 +1,36 @@
+{
+  "geofence": {
+    "active_assignments": 1,
+    "atualizado_em": "2026-12-16T15:14:31.176900",
+    "atualizado_por": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+    "change_reason": "Criação visual no mapa",
+    "criado_em": "2026-12-16T15:14:31.176900",
+    "criado_por": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+    "descricao": null,
+    "geometry": {
+      "center": [
+        -46.6388511658,
+        -23.5327837266
+      ],
+      "radius_meters": 1225.03,
+      "type": "Circle"
+    },
+    "geometry_created_at": "2026-12-16T15:14:31.252824",
+    "geometry_created_by": "7f0e6e1c-bc1d-42ee-ad6b-5cf8ac28d367",
+    "geometry_hash": "d642f93e515bc6fab8e011a110aeaf7c1e05143e07925bbab2e795e9c0f9adef",
+    "geometry_type": "circle",
+    "geometry_version": 1,
+    "geometry_version_id": 212,
+    "id": 190,
+    "nome": "ALPHA-20261216-CIRCULO",
+    "owner_ref": null,
+    "public_id": "77fa6ef3-1f26-42ba-91ef-b67ba816046d",
+    "radius_meters": 1225.03,
+    "regra": "allowed",
+    "status": "active",
+    "valid_from": "2026-12-16T15:14:31.252824",
+    "valid_to": null,
+    "version": 1
+  },
+  "schema_version": "geofence-detail.v1"
+}
