@@ -734,6 +734,9 @@ def test_tracker_source_outage_does_not_open_vehicle_offline_episodes(r7):
                    SET last_success_at=NOW(6)-INTERVAL 181 SECOND
                  WHERE source_code='tracker';
             """)
+            # A queda é simulada recuando o relógio no banco; numa queda real
+            # já se passaram 120 s sem pacote e o espaçamento de 15 s expirou.
+            offline_detector.reset_source_success_throttle()
             suppressions = []
             for second in (0, 5):
                 evaluated = offline_detector.evaluate_due(now=live + timedelta(seconds=second))

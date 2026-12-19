@@ -10,6 +10,15 @@ from server import db_handler
 from server import sensor_api
 
 
+@pytest.fixture(autouse=True)
+def _fresh_source_health_throttle():
+    from server import offline_detector
+
+    offline_detector.reset_source_success_throttle()
+    yield
+    offline_detector.reset_source_success_throttle()
+
+
 MIGRATION = Path(__file__).resolve().parents[1] / 'migrations' / '024_create_sensor_readings.sql'
 CLOCK_SKEW_MIGRATION = Path(__file__).resolve().parents[1] / 'migrations' / '026_allow_sensor_clock_skew.sql'
 
@@ -112,10 +121,31 @@ def test_tracker_packet_persists_only_confirmed_typed_readings(monkeypatch):
     assert all(params[5] == datetime(2026, 11, 17, 15, 0, 1) for params in reading_params)
     assert all(params[6] == 'tracker:10:location:500' for params in reading_params)
     assert all('panic' not in params[2] for params in reading_params)
-    assert any(
-        'INSERT INTO monitoramento.integration_health' in sql
-        for sql, _params in cursor.statements
-    )
+    # A linha disputada da fonte é a última escrita antes do COMMIT do chamador.
+    assert 'INSERT INTO monitoramento.integration_health' in cursor.statements[-1][0]
+
+
+def test_source_health_is_written_at_most_once_per_interval(monkeypatch):
+    from server import offline_detector
+
+    monkeypatch.setattr(sensor_db, '_resolve_vehicle_id', lambda *_args: 123)
+    monkeypatch.setattr(sensor_db, '_confirmed_capabilities', lambda *_args: confirmed())
+    clock = [100.0]
+    monkeypatch.setattr(offline_detector.time, 'monotonic', lambda: clock[0])
+
+    def health_writes(location_id):
+        cursor = FakeCursor()
+        sensor_db.persist_tracker_readings(
+            cursor, tracker_vehicle_id=10, location_id=location_id, data=packet(),
+            received_at=datetime(2026, 11, 17, 15, 0, 1),
+        )
+        return sum('integration_health' in sql for sql, _params in cursor.statements)
+
+    assert health_writes(1) == 1
+    clock[0] += offline_detector.SOURCE_SUCCESS_WRITE_SECONDS - 1
+    assert health_writes(2) == 0
+    clock[0] += 2
+    assert health_writes(3) == 1
 
 
 def test_repeated_correlation_is_idempotent(monkeypatch):

@@ -2,6 +2,8 @@
 
 import json
 import logging
+import os
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,6 +13,13 @@ from .monitor_db import get_connection
 
 
 logger = logging.getLogger(__name__)
+# A linha de integration_health por fonte é disputada por todo pacote; o
+# limiar de queda é 120 s, então basta renová-la a cada poucos segundos.
+SOURCE_SUCCESS_WRITE_SECONDS = max(
+    0.0, float(os.getenv('AITRACK_SOURCE_SUCCESS_WRITE_SECONDS', '15')),
+)
+_source_success_lock = threading.Lock()
+_source_success_written = {}
 
 
 @dataclass(frozen=True)
@@ -103,6 +112,27 @@ def record_source_success(cursor, source_code: str, occurred_at: datetime):
         "last_success_at=GREATEST(COALESCE(last_success_at,VALUES(last_success_at)),VALUES(last_success_at))",
         (source_code, occurred_at),
     )
+
+
+def record_source_success_throttled(cursor, source_code: str, occurred_at: datetime) -> bool:
+    """Grava o sucesso da fonte no máximo uma vez por intervalo neste processo.
+
+    Deve ser chamada ao fim da transação, imediatamente antes do COMMIT, para
+    a trava da linha durar só o commit.
+    """
+    now = time.monotonic()
+    with _source_success_lock:
+        last = _source_success_written.get(source_code)
+        if last is not None and now - last < SOURCE_SUCCESS_WRITE_SECONDS:
+            return False
+        _source_success_written[source_code] = now
+    record_source_success(cursor, source_code, occurred_at)
+    return True
+
+
+def reset_source_success_throttle() -> None:
+    with _source_success_lock:
+        _source_success_written.clear()
 
 
 def _latest_value(cursor, vehicle_id: int, capability_code: str):
