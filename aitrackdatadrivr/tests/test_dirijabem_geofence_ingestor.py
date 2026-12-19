@@ -23,6 +23,10 @@ class FakeCursor:
         self.statements.append((normalized, params))
         if 'SELECT last_external_id' in normalized:
             self.one = {'last_external_id': 100}
+        elif 'SELECT LOCDADCOD AS scan_id' in normalized:
+            self.many = [{'scan_id':101},{'scan_id':102}]
+        elif 'SELECT external_position_id FROM monitoramento.source_position_receipts' in normalized:
+            self.many = []
         elif 'SELECT l.LOCDADCOD AS position_id' in normalized:
             self.many = [
                 {
@@ -144,3 +148,119 @@ def test_dirijabem_speed_uses_trip_history_to_rearm_outside_hysteresis(last_spee
     rule = {'speed_limit': 80, 'speed_limit_policy_id': 1, 'speed_limit_policy_version': 1}
     assert bool(ingestor._speeding_event(cursor, row, rule)) is expected
     assert ingestor._speeding_event(cursor, row, None) is None
+
+
+def test_receipted_page_advances_cursor_without_loading_context(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT external_position_id FROM monitoramento.source_position_receipts' in sql:
+            conn.cursor_instance.many = [{'external_position_id':'101'}, {'external_position_id':'102'}]
+    monkeypatch.setattr(conn.cursor_instance,'execute',execute)
+    monkeypatch.setattr(ingestor,'get_connection',lambda:conn)
+    assert ingestor.poll_once()==0
+    statements=conn.cursor_instance.statements
+    assert not any('SELECT l.LOCDADCOD AS position_id' in query for query,_ in statements)
+    assert any('SET last_external_id' in query and params[0]==102 for query,params in statements)
+
+
+def test_idle_replay_is_bounded_and_scheduled(monkeypatch):
+    conn=FakeConnection()
+    base=conn.cursor_instance.execute
+    scans=[]
+    def execute(sql,params=()):
+        base(sql,params)
+        if 'SELECT LOCDADCOD AS scan_id' in sql:
+            scans.append(params)
+            conn.cursor_instance.many=[]
+        elif 'SELECT external_position_id FROM monitoramento.source_ingestion_failures' in sql:
+            conn.cursor_instance.many=[]
+    monkeypatch.setattr(conn.cursor_instance,'execute',execute)
+    monkeypatch.setattr(ingestor,'get_connection',lambda:conn)
+    monkeypatch.setattr(ingestor.time,'monotonic',lambda:100.)
+    state=ingestor.ReplayState()
+    assert ingestor.poll_once(state)==0
+    assert scans==[(100,ingestor.BATCH_SIZE),(0,100,ingestor.BATCH_SIZE)]
+    assert state.cursor is None and state.next_at==100.+ingestor.REPLAY_SECONDS
+    scans.clear()
+    assert ingestor.poll_once(state)==0
+    assert scans==[(100,ingestor.BATCH_SIZE)]
+
+
+def test_run_loop_waits_after_empty_and_full_batches(monkeypatch):
+    calls=[]
+    class StopLoop(Exception):pass
+    monkeypatch.setattr(ingestor,'poll_once',lambda state: 0)
+    def sleep(seconds):
+        calls.append(seconds)
+        raise StopLoop()
+    monkeypatch.setattr(ingestor.time,'sleep',sleep)
+    with pytest.raises(StopLoop):ingestor.run_forever()
+    assert calls==[ingestor.IDLE_SECONDS]
+    monkeypatch.setattr(ingestor,'poll_once',lambda state:ingestor.BATCH_SIZE)
+    with pytest.raises(StopLoop):ingestor.run_forever()
+    assert calls[-1]==ingestor.POLL_SECONDS
+
+
+def test_retry_below_watermark_does_not_move_it_backwards(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+    evaluated = []
+
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT LOCDADCOD AS scan_id' in sql:
+            conn.cursor_instance.many = []
+        elif 'SELECT external_position_id FROM monitoramento.source_ingestion_failures' in sql:
+            conn.cursor_instance.many = [{'external_position_id': '90'}]
+        elif 'SELECT l.LOCDADCOD AS position_id' in sql:
+            row = conn.cursor_instance.many[0]
+            row['position_id'] = 90
+            conn.cursor_instance.many = [row]
+
+    monkeypatch.setattr(conn.cursor_instance, 'execute', execute)
+    monkeypatch.setattr(ingestor, 'get_connection', lambda: conn)
+    monkeypatch.setattr(ingestor, 'evaluate_dirijabem_position',
+                        lambda **kwargs: evaluated.append(kwargs['external_position_id']))
+    assert ingestor.poll_once() == 1
+    assert evaluated == [90]
+    assert not any('SET last_external_id' in sql for sql, _ in conn.cursor_instance.statements)
+
+
+def test_read_failure_does_not_advance_watermark(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT LOCDADCOD AS scan_id' in sql:
+            raise RuntimeError('connection interrupted')
+
+    monkeypatch.setattr(conn.cursor_instance, 'execute', execute)
+    monkeypatch.setattr(ingestor, 'get_connection', lambda: conn)
+    with pytest.raises(RuntimeError, match='connection interrupted'):
+        ingestor.poll_once()
+    assert not any('SET last_external_id' in sql for sql, _ in conn.cursor_instance.statements)
+
+
+def test_replay_clips_to_retained_receipt_window(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+    scans = []
+
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT last_external_id' in sql:
+            conn.cursor_instance.one = {'last_external_id': 30_000}
+        elif 'SELECT LOCDADCOD AS scan_id' in sql:
+            scans.append(params)
+            conn.cursor_instance.many = []
+        elif 'SELECT external_position_id FROM monitoramento.source_ingestion_failures' in sql:
+            conn.cursor_instance.many = []
+
+    monkeypatch.setattr(conn.cursor_instance, 'execute', execute)
+    monkeypatch.setattr(ingestor, 'get_connection', lambda: conn)
+    state = ingestor.ReplayState(cursor=10_000, upper=25_000)
+    assert ingestor.poll_once(state) == 0
+    assert scans[-1] == (ingestor.rewind_start(30_000), 25_000, ingestor.BATCH_SIZE)

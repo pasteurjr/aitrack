@@ -1219,6 +1219,9 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-16 | Anthropic Sonnet 5.5 e DeepSeek V4.1 Flash reais | Checkpoint `dd338b2` | Chaves privadas configuradas, DeepSeek integrado e Sonnet ajustado à API. Modelos confirmados por consulta autenticada. Duas análises manuais do incidente sintético 9744 concluídas e exibidas no Chrome: execuções 11 e 13, sem fallback. Evidências com fuso normalizadas para DATETIME mantendo JSON original. Opt-in permite LLM real em simulação, preservando ações simuladas. 647 backend e 117 frontend aprovados, TypeScript e build. Deadlock na tentativa concorrente inicial do ledger registrado para revisão; teste final sequenciado. Relatório `docs/VALIDACAO_ANTHROPIC_DEEPSEEK_2026-12-16.md`. |
 
+
+| 2026-12-18 | Correção do polling Dirija Bem | Branch `fix/dirijabem-polling-cursor-backoff` | IDs paginados antes do enriquecimento, cursor direto, espera ociosa de 10 s, revisão limitada separada e fila de retries preservada. 19 testes passaram. SQL original vazio: 5,2026 s / 31.905.768 Rows_read; helpers corrigidos: avanço vazio 0,000113 s / 0 e revisão de 200 IDs 0,001692 s / 400. Medição somente leitura, não do worker completo. Instância externa 45.236.255.88 ainda não atualizada; implantação e validação operacional pendentes. |
+
 ---
 
 ## Apêndice A — Endpoints

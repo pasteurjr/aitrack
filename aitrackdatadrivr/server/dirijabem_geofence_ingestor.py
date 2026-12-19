@@ -5,6 +5,7 @@ from math import isfinite
 import os
 import time
 from datetime import datetime
+from dataclasses import dataclass
 
 from .behavioral_engine import (
     HARSH_ACCEL_THRESHOLD_MS2, HARSH_BRAKE_THRESHOLD_MS2,
@@ -24,6 +25,8 @@ STREAM = 'localizacaodados_geofences'
 POLL_SECONDS = max(0.2, float(os.getenv('DIRIJABEM_GEOFENCE_POLL_SECONDS', '1')))
 BATCH_SIZE = max(1, min(1000, int(os.getenv('DIRIJABEM_GEOFENCE_BATCH_SIZE', '200'))))
 REWIND_IDS = max(BATCH_SIZE, int(os.getenv('DIRIJABEM_GEOFENCE_REWIND_IDS', '10000')))
+IDLE_SECONDS = max(5.0, float(os.getenv('DIRIJABEM_GEOFENCE_IDLE_SECONDS', '10')))
+REPLAY_SECONDS = max(30.0, float(os.getenv('DIRIJABEM_GEOFENCE_REPLAY_SECONDS', '60')))
 MAX_FAILURE_ATTEMPTS = max(1, int(os.getenv('DIRIJABEM_GEOFENCE_MAX_FAILURES', '3')))
 
 
@@ -171,49 +174,98 @@ def _simulated_turn_event(row):
     })
 
 
-def poll_once() -> int:
+@dataclass
+class ReplayState:
+    next_at: float = 0
+    cursor: int | None = None
+    upper: int = 0
+
+
+def _page_ids(cursor, after, upper=None):
+    bound = ' AND LOCDADCOD <= %s' if upper is not None else ''
+    params = (after, upper, BATCH_SIZE) if upper is not None else (after, BATCH_SIZE)
+    cursor.execute(
+        'SELECT LOCDADCOD AS scan_id FROM dirijabem.localizacaodados '
+        'WHERE LOCDADCOD > %s' + bound + ' ORDER BY LOCDADCOD LIMIT %s',
+        params,
+    )
+    return [int(row['scan_id']) for row in cursor.fetchall()]
+
+
+def _pending_ids(cursor, ids):
+    if not ids:
+        return []
+    placeholders = ','.join(['%s'] * len(ids))
+    cursor.execute(
+        'SELECT external_position_id FROM monitoramento.source_position_receipts '
+        'WHERE source_code=%s AND external_position_id IN (' + placeholders + ')',
+        (SOURCE, *(str(value) for value in ids)),
+    )
+    received = {int(row['external_position_id']) for row in cursor.fetchall()}
+    return [value for value in ids if value not in received]
+
+
+def poll_once(replay_state=None) -> int:
     """Processa um lote em ordem de PK e retorna a quantidade consumida."""
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
         offset = _load_or_initialize_offset(cursor)
         conn.commit()
-        start_id = rewind_start(offset)
-        cursor.execute("""
-            SELECT l.LOCDADCOD AS position_id, l.DATAHORA AS observed_at,
-                   ST_X(l.coords) AS longitude, ST_Y(l.coords) AS latitude,
-                   v.CODUSU AS user_id, v.PLACA AS plate, l.CODVIA AS trip_id,
-                   l.VELATU AS speed_kmh, p.VELATU AS previous_speed_kmh,
-                   p.DATAHORA AS previous_at, pp.DATAHORA AS previous_previous_at,
-                   l.VARDIRATU AS direction_variation, p.VARDIRATU AS previous_direction_variation,
-                   l.DATAHORA BETWEEN NOW() - INTERVAL 5 MINUTE
-                                  AND NOW() + INTERVAL 30 SECOND AS recent_sample,
-                   l.DATAHORA >= NOW() - INTERVAL 24 HOUR
-                     AND l.DATAHORA < NOW() - INTERVAL 5 MINUTE AS historical_sample
-              FROM dirijabem.localizacaodados l
-              JOIN dirijabem.viagem v ON v.CODVIA = l.CODVIA
-         LEFT JOIN dirijabem.localizacaodados p
-                ON p.LOCDADCOD = (
-                    SELECT prior.LOCDADCOD FROM dirijabem.localizacaodados prior
-                     WHERE prior.CODVIA = l.CODVIA AND prior.LOCDADCOD < l.LOCDADCOD
-                     ORDER BY prior.LOCDADCOD DESC LIMIT 1
-                )
-         LEFT JOIN dirijabem.localizacaodados pp
-                ON pp.LOCDADCOD = (
-                    SELECT prior.LOCDADCOD FROM dirijabem.localizacaodados prior
-                     WHERE prior.CODVIA = l.CODVIA AND prior.LOCDADCOD < p.LOCDADCOD
-                     ORDER BY prior.LOCDADCOD DESC LIMIT 1
-                )
-         LEFT JOIN monitoramento.source_position_receipts r
-                ON r.source_code = %s
-               AND r.external_position_id =
-                   (CAST(l.LOCDADCOD AS CHAR) COLLATE utf8mb4_unicode_ci)
-             WHERE l.LOCDADCOD > %s AND l.coords IS NOT NULL
-               AND r.external_position_id IS NULL
-             ORDER BY l.LOCDADCOD
-             LIMIT %s
-        """, (SOURCE, start_id, BATCH_SIZE))
-        rows = cursor.fetchall()
+        started = time.monotonic()
+        ids = _page_ids(cursor, offset)
+        replay = False
+        if not ids:
+            cursor.execute(
+                'SELECT external_position_id FROM monitoramento.source_ingestion_failures '
+                "WHERE source_code=%s AND stream_name=%s AND status='retry' "
+                'ORDER BY last_failed_at LIMIT %s', (SOURCE, STREAM, BATCH_SIZE),
+            )
+            ids = sorted(int(row['external_position_id']) for row in cursor.fetchall())
+        if not ids and replay_state is not None:
+            now = time.monotonic()
+            if replay_state.cursor is None and now >= replay_state.next_at:
+                replay_state.cursor = rewind_start(offset)
+                replay_state.upper = offset
+            if replay_state.cursor is not None:
+                # Forward progress may have pruned older receipts since this
+                # replay started. Never replay outside the retained window.
+                replay_state.cursor = max(replay_state.cursor, rewind_start(offset))
+                replay = True
+                ids = _page_ids(cursor, replay_state.cursor, replay_state.upper)
+        pending = _pending_ids(cursor, ids)
+        rows = []
+        if pending:
+            placeholders = ','.join(['%s'] * len(pending))
+            cursor.execute("""
+                SELECT l.LOCDADCOD AS position_id, l.DATAHORA AS observed_at,
+                       ST_X(l.coords) AS longitude, ST_Y(l.coords) AS latitude,
+                       v.CODUSU AS user_id, v.PLACA AS plate, l.CODVIA AS trip_id,
+                       l.VELATU AS speed_kmh, p.VELATU AS previous_speed_kmh,
+                       p.DATAHORA AS previous_at, pp.DATAHORA AS previous_previous_at,
+                       l.VARDIRATU AS direction_variation, p.VARDIRATU AS previous_direction_variation,
+                       l.DATAHORA BETWEEN NOW() - INTERVAL 5 MINUTE
+                                      AND NOW() + INTERVAL 30 SECOND AS recent_sample,
+                       l.DATAHORA >= NOW() - INTERVAL 24 HOUR
+                         AND l.DATAHORA < NOW() - INTERVAL 5 MINUTE AS historical_sample
+                  FROM dirijabem.localizacaodados l
+                  JOIN dirijabem.viagem v ON v.CODVIA = l.CODVIA
+             LEFT JOIN dirijabem.localizacaodados p
+                    ON p.LOCDADCOD = (
+                        SELECT prior.LOCDADCOD FROM dirijabem.localizacaodados prior
+                         WHERE prior.CODVIA = l.CODVIA AND prior.LOCDADCOD < l.LOCDADCOD
+                         ORDER BY prior.LOCDADCOD DESC LIMIT 1
+                    )
+             LEFT JOIN dirijabem.localizacaodados pp
+                    ON pp.LOCDADCOD = (
+                        SELECT prior.LOCDADCOD FROM dirijabem.localizacaodados prior
+                         WHERE prior.CODVIA = l.CODVIA AND prior.LOCDADCOD < p.LOCDADCOD
+                         ORDER BY prior.LOCDADCOD DESC LIMIT 1
+                    )
+                 WHERE l.LOCDADCOD IN (""" + placeholders + """) AND l.coords IS NOT NULL
+                 ORDER BY l.LOCDADCOD
+            """, tuple(pending))
+            rows = cursor.fetchall()
         conn.commit()
         last_processed = offset
         last_success = None
@@ -298,6 +350,8 @@ def poll_once() -> int:
                     """, (SOURCE, str(row['position_id']), received_at))
             conn.commit()
             last_processed = max(last_processed, int(row['position_id']))
+        if ids and not replay:
+            last_processed = max(last_processed, max(ids))
         if last_success is not None:
             record_source_success(cursor, SOURCE, last_success)
         if last_processed != offset:
@@ -307,13 +361,23 @@ def poll_once() -> int:
                  WHERE source_code = %s AND stream_name = %s
                    AND last_external_id <= %s
             """, (last_processed, SOURCE, STREAM, last_processed))
-        cursor.execute("""
-            DELETE FROM monitoramento.source_position_receipts
-             WHERE source_code = %s
-               AND external_position_id REGEXP '^[0-9]+$'
-               AND CAST(external_position_id AS UNSIGNED) <= %s
-        """, (SOURCE, rewind_start(last_processed)))
+            cursor.execute("""
+                DELETE FROM monitoramento.source_position_receipts
+                 WHERE source_code=%s AND external_position_id REGEXP '^[0-9]+$'
+                   AND CAST(external_position_id AS UNSIGNED) <= %s
+            """, (SOURCE, rewind_start(last_processed)))
         conn.commit()
+        if replay and replay_state is not None:
+            if ids:
+                replay_state.cursor = max(ids)
+            if not ids or len(ids) < BATCH_SIZE or replay_state.cursor >= replay_state.upper:
+                replay_state.cursor = None
+                replay_state.next_at = time.monotonic() + REPLAY_SECONDS
+        LOGGER.info(
+            'DirijaBem poll offset=%s scanned=%s pending=%s processed=%s replay=%s elapsed_ms=%.1f',
+            offset, len(ids), len(pending), len(rows), replay,
+            (time.monotonic() - started) * 1000,
+        )
         return len(rows)
     except Exception:
         conn.rollback()
@@ -325,11 +389,13 @@ def poll_once() -> int:
 
 def run_forever() -> None:
     LOGGER.info('Ingestor de cercas Dirija Bem iniciado')
+    replay_state = ReplayState()
     while True:
+        delay = IDLE_SECONDS
         try:
-            processed = poll_once()
+            processed = poll_once(replay_state)
             if processed >= BATCH_SIZE:
-                continue
+                delay = POLL_SECONDS
         except Exception:
             LOGGER.exception('Falha no consumo de posições Dirija Bem; nova tentativa agendada')
-        time.sleep(POLL_SECONDS)
+        time.sleep(delay)
