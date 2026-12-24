@@ -288,7 +288,7 @@ const BehavioralDashboard: React.FC<BehavioralDashboardProps> = ({
                     <AsyncDataState variant="empty" compact message="Nenhum motorista Dirija Bem vinculado." />
                 )}
                 {selectedUserId !== null && <p style={{ color: '#93c5fd', fontSize: 12 }}>
-                    Telemetria do Dirija Bem. Viagens simuladas e replay ficam na tela Replay.
+                    Telemetria do celular. Para acompanhar o simulador, escolha Ver rota simulada no mapa.
                 </p>}
             </div>
 

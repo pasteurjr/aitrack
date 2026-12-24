@@ -452,7 +452,7 @@ def test_detector_matrix_from_persisted_simulator_telemetry(r7, monkeypatch):
 
 
 def test_delayed_dirijabem_brake_uses_observation_order_and_survives_retry(r7, monkeypatch):
-    from server.dirijabem_geofence_ingestor import poll_once
+    from server.dirijabem_geofence_ingestor import ReplayState, poll_once
 
     db, app, password = r7
     supervisor = Session(app, 'supervisor', password)
@@ -483,8 +483,11 @@ def test_delayed_dirijabem_brake_uses_observation_order_and_survives_retry(r7, m
         )
         assert cursor.rowcount == 1
         connection.commit()
-    assert poll_once() == 1
-    assert poll_once() == 0
+    # O worker recupera recibos faltantes abaixo do cursor pela releitura
+    # periódica. Um poll avulso sem estado só lê novos IDs e retries marcados.
+    replay = ReplayState()
+    assert poll_once(replay) == 1
+    assert poll_once(replay) == 0
     after = supervisor.get(f"/api/incidents/{incident['id']}")['incident']
     assert after['version'] == incident['version'] and after['event_count'] == 1
     assert after['timeline_total'] == 1 and after['sla_due_at'] is None

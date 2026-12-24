@@ -1,8 +1,8 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import MapComponent from './MapComponent';
-import { dirijabemService } from '../services/apiService';
+import { dirijabemService, positionService } from '../services/apiService';
 
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }: any) => <div>{children}</div>,
@@ -51,4 +51,36 @@ it('exibe o ponto recente do Dirija Bem e ignora respostas de uma seleção ante
   resolvePrevious({ data: { ...point, lat: -19.94, lon: -43.91 } });
   await waitFor(() => expect(screen.getAllByTestId('marker')).toHaveLength(1));
   expect(screen.getByTestId('marker')).toHaveAttribute('data-position', '[-12.65,-38.07]');
+});
+
+it('não sobrepõe consultas Tracker quando a posição demora mais de um ciclo', async () => {
+  const latest = vi.mocked(positionService.getLatest);
+  let resolvePosition: (value: never) => void = () => undefined;
+  latest.mockImplementationOnce(() => new Promise(resolve => { resolvePosition = resolve; }));
+  vi.useFakeTimers();
+  try {
+    render(<MapComponent selectedVehicleId="SIM-1000" />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(latest).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(latest).toHaveBeenCalledTimes(1);
+    await act(async () => { resolvePosition({ data: null } as never); });
+    latest.mockResolvedValue({ data: null } as never);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(latest).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('mostra simulação apenas quando solicitada e volta ao celular ao trocar de motorista', async () => {
+  const simulated = { ...point, source_kind: 'simulation', lat: -19.94, lon: -43.91 };
+  service.getUserPosition.mockImplementation(async (_id, source) => ({ data: source === 'simulation' ? simulated : point }) as never);
+  service.getUserRoute.mockImplementation(async (_id, source) => ({ data: [source === 'simulation' ? simulated : point] }) as never);
+  const view = render(<MapComponent selectedUserId={644} />);
+  expect(await screen.findByText(/Posição recebida do Dirija Bem/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Ver rota simulada' }));
+  expect(await screen.findByText('Posição simulada do Dirija Bem')).toBeInTheDocument();
+  expect(service.getUserPosition).toHaveBeenLastCalledWith(644, 'simulation');
+  view.rerender(<MapComponent selectedUserId={1} />);
+  expect(await screen.findByText(/Posição recebida do Dirija Bem/)).toBeInTheDocument();
+  expect(service.getUserPosition).toHaveBeenLastCalledWith(1, 'live');
 });

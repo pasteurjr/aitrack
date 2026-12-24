@@ -132,16 +132,11 @@ const MapComponent: React.FC<MapComponentProps> = ({
     const [dirijabemRoute, setDirijabemRoute] = useState<DirijabemPoint[]>([]);
     const [dirijabemStatus, setDirijabemStatus] = useState('loading');
     const [lastObservedAt, setLastObservedAt] = useState<string | null>(null);
+    const [simulationUserId, setSimulationUserId] = useState<number | null>(null);
+    const simulationSelected = selectedUserId != null && simulationUserId === selectedUserId;
+    const dirijabemSource = simulationSelected ? 'simulation' : 'live';
 
-    // Debug logs
-    React.useEffect(() => {
-        console.log('MapComponent recebeu:', {
-            selectedVehicleId,
-            highlightedEventId: highlightedEvent ? behavioralEventId(highlightedEvent) : null,
-            filterEventsByVehicle,
-            eventsCount: events.length
-        });
-    }, [selectedVehicleId, highlightedEvent, filterEventsByVehicle, events.length]);
+    useEffect(() => { setSimulationUserId(null); }, [selectedUserId]);
 
     const getMarkerColor = (score: number): string => {
         if (score >= 75) return '#10b981';
@@ -265,41 +260,45 @@ const MapComponent: React.FC<MapComponentProps> = ({
     useEffect(() => {
         if (selectedVehicleId) {
             const vehicle = vehicles.find(v => v.device_id === selectedVehicleId);
-            if (vehicle) {
-                setSelectedVeicod(vehicle.veicod);
-            }
+            setSelectedVeicod(vehicle?.veicod ?? null);
         } else {
             setSelectedVeicod(null);
         }
     }, [selectedVehicleId, vehicles]);
 
-    // Buscar trilha em tempo real (IGUAL AO ORIGINAL)
+    // Uma consulta lenta não deve gerar requisições simultâneas no mesmo mapa.
     useEffect(() => {
         setTrail([]);
 
         if (selectedVeicod === null) return;
+        let active = true;
+        let pending = false;
 
         const fetchLatestPosition = async () => {
+            if (!active || pending) return;
+            pending = true;
             try {
                 const response = await positionService.getLatest<TrailPoint>(selectedVeicod);
                 const latestPoint = response.data;
-                if (latestPoint) {
+                if (active && latestPoint) {
                     setTrail(prevTrail => {
                         // Só adiciona se mudou o timestamp
                         if (prevTrail.length === 0 || prevTrail[prevTrail.length - 1].DATAHORA !== latestPoint.DATAHORA) {
-                            return [...prevTrail, latestPoint];
+                            return [...prevTrail, latestPoint].slice(-5000);
                         }
                         return prevTrail;
                     });
                 }
             } catch (error) {
-                console.error("Erro ao buscar última posição:", error);
+                if (active) console.error("Erro ao buscar última posição:", error);
+            } finally {
+                pending = false;
             }
         };
 
         fetchLatestPosition();
         const intervalId = setInterval(fetchLatestPosition, 5000);
-        return () => clearInterval(intervalId);
+        return () => { active = false; clearInterval(intervalId); };
 
     }, [selectedVeicod]);
 
@@ -317,20 +316,20 @@ const MapComponent: React.FC<MapComponentProps> = ({
             if (pending) return;
             pending = true;
             try {
-                const response = await dirijabemService.getUserPosition<DirijabemPoint>(selectedUserId);
+                const response = await dirijabemService.getUserPosition<DirijabemPoint>(selectedUserId, dirijabemSource);
                 if (!active) return;
                 const latest = response.data;
                 setLastObservedAt(latest.timestamp);
-                if (!latest.is_recent || latest.source_kind !== 'live') {
+                if (!latest.is_recent || latest.source_kind !== dirijabemSource) {
                     setDirijabemStatus('stale');
                     setDirijabemRoute([]);
                     tripId = null;
                     return;
                 }
                 if (tripId !== latest.codvia) {
-                    const route = await dirijabemService.getUserRoute<DirijabemPoint[]>(selectedUserId);
+                    const route = await dirijabemService.getUserRoute<DirijabemPoint[]>(selectedUserId, dirijabemSource);
                     if (!active) return;
-                    const points = route.data.filter(point => point.codvia === latest.codvia && point.source_kind === 'live');
+                    const points = route.data.filter(point => point.codvia === latest.codvia && point.source_kind === dirijabemSource);
                     setDirijabemRoute(points.length ? points : [latest]);
                     tripId = latest.codvia;
                 } else {
@@ -348,10 +347,11 @@ const MapComponent: React.FC<MapComponentProps> = ({
         void refresh();
         const interval = setInterval(refresh, 5000);
         return () => { active = false; clearInterval(interval); };
-    }, [selectedUserId]);
+    }, [selectedUserId, dirijabemSource]);
 
     const lastPoint = trail.length > 0 ? trail[trail.length - 1] : null;
-    const lastDirijabemPoint = dirijabemRoute.length > 0 ? dirijabemRoute[dirijabemRoute.length - 1] : null;
+    const displayedDirijabemRoute = dirijabemRoute.filter(point => point.source_kind === dirijabemSource);
+    const lastDirijabemPoint = displayedDirijabemRoute[displayedDirijabemRoute.length - 1] ?? null;
 
     const eventLabels: {[key: string]: string} = {
         'harsh_accel': 'Aceleração Brusca',
@@ -369,6 +369,11 @@ const MapComponent: React.FC<MapComponentProps> = ({
 
     return (
         <div style={{ position: 'relative', height: '100%', width: '100%' }}>
+            {selectedUserId != null && <button type="button" aria-pressed={simulationSelected}
+                style={{ position: 'absolute', top: 12, right: 12, zIndex: 1300, padding: '8px 14px', borderRadius: 6, border: '1px solid #64748b', background: '#172033', color: '#fff' }}
+                onClick={() => setSimulationUserId(simulationSelected ? null : selectedUserId)}>
+                {simulationSelected ? 'Simulação Dirija Bem · Voltar ao celular' : 'Ver rota simulada'}
+            </button>}
             {selectedUserId != null && dirijabemStatus !== 'recent' && (
                 <div role="status" aria-label="Estado da telemetria Dirija Bem" style={{
                     position: 'absolute', inset: 0, zIndex: 1200, background: '#111827',
@@ -378,7 +383,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
                         : dirijabemStatus === 'stale' ? 'Sem telemetria recente deste usuário'
                         : 'A posição do Dirija Bem está indisponível'}</h3>
                     {lastObservedAt && <p>Último registro recebido em {new Date(lastObservedAt).toLocaleString('pt-BR')}.</p>}
-                    <p>A tela acompanha os registros do Dirija Bem enviados pelo celular.</p>
+                    <p>{simulationSelected ? 'Acompanhando os registros do simulador Dirija Bem.' : 'A tela acompanha os registros do Dirija Bem enviados pelo celular.'}</p>
                 </div>
             )}
             {/* Banner - Evento único destacado */}
@@ -503,8 +508,8 @@ const MapComponent: React.FC<MapComponentProps> = ({
                     vehicles={vehicles}
                 />
 
-                {dirijabemRoute.length > 0 && !highlightedEvent && (
-                    <DirijabemMapViewUpdater route={dirijabemRoute} />
+                {displayedDirijabemRoute.length > 0 && !highlightedEvent && (
+                    <DirijabemMapViewUpdater route={displayedDirijabemRoute} />
                 )}
 
             {/* Marcadores de Veículos (se NÃO tem selecionado E NÃO tem filtro E NÃO tem evento destacado) */}
@@ -779,15 +784,15 @@ const MapComponent: React.FC<MapComponentProps> = ({
             )}
 
             {/* DIRIJABEM ROUTE (GREEN) - só mostra se NÃO tem evento destacado */}
-            {dirijabemRoute.length > 0 && !highlightedEvent && (
+            {displayedDirijabemRoute.length > 0 && !highlightedEvent && (
                 <>
                     <Polyline
-                        positions={dirijabemRoute.map(p => [p.lat, p.lon])}
+                        positions={displayedDirijabemRoute.map(p => [p.lat, p.lon])}
                         color="#10b981"
                         weight={3}
                     />
 
-                    {dirijabemRoute.slice(0, -1).map((point, index) => (
+                    {displayedDirijabemRoute.slice(0, -1).map((point, index) => (
                         <CircleMarker
                             key={`dirijabem-${index}`}
                             center={[point.lat, point.lon]}
@@ -843,7 +848,7 @@ const MapComponent: React.FC<MapComponentProps> = ({
                         >
                             <Popup>
                                 <div>
-                                    <strong>🏁 Posição recebida do Dirija Bem</strong><br/>
+                                    <strong>{simulationSelected ? 'Posição simulada do Dirija Bem' : 'Posição recebida do Dirija Bem'}</strong><br/>
                                     <strong>Velocidade:</strong> {lastDirijabemPoint.speed.toFixed(1)} km/h<br/>
                                     <strong>Horário:</strong> {new Date(lastDirijabemPoint.timestamp).toLocaleString()}
                                 </div>

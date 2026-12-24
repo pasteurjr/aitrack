@@ -1,0 +1,17 @@
+{
+  "schema_version": "crossing-review-triage.v1",
+  "concurrent_http_statuses": [
+    200,
+    409
+  ],
+  "confirmed_incident_id": 36,
+  "confirmed_actor_type": "human",
+  "idempotent_replay": true,
+  "discarded_incident_id": null,
+  "agent_provider": "simulation-rules",
+  "agent_model": "rules-v1",
+  "agent_classification": "insufficient_evidence",
+  "human_review_required": true,
+  "autonomous_external_actions": 0,
+  "agent_runs": 2
+}

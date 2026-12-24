@@ -1,0 +1,44 @@
+{
+  "menus": {
+    "Saúde": "abriu",
+    "Dashboard": "abriu",
+    "Timeline": "abriu",
+    "Análises": "abriu",
+    "Monitores AI": "abriu",
+    "Incidentes": "abriu",
+    "Eventos": "abriu",
+    "Notificações": "abriu",
+    "Agentes": "abriu",
+    "Execuções IA": "abriu",
+    "Replay": "abriu"
+  },
+  "consultas": {
+    "tracker-latest": {
+      "status": 200,
+      "points": 1
+    },
+    "tracker-history": {
+      "status": 200,
+      "points": 100
+    },
+    "dirijabem-live": {
+      "status": 200,
+      "points": 0
+    },
+    "dirijabem-simulation": {
+      "status": 200,
+      "points": 232
+    },
+    "analises-datas": {
+      "status": 200,
+      "periodo": [
+        "2026-12-23T00:00",
+        "2026-12-24T23:59"
+      ]
+    },
+    "dirijabem-mapa-simulado": {
+      "marker": true,
+      "label": "Simulação Dirija Bem"
+    }
+  }
+}

@@ -1222,6 +1222,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-18 | Correção do polling Dirija Bem | Branch `fix/dirijabem-polling-cursor-backoff` | IDs paginados antes do enriquecimento, cursor direto, espera ociosa de 10 s, revisão limitada separada e fila de retries preservada. 19 testes passaram. SQL original vazio: 5,2026 s / 31.905.768 Rows_read; helpers corrigidos: avanço vazio 0,000113 s / 0 e revisão de 200 IDs 0,001692 s / 400. Medição somente leitura, não do worker completo. Instância externa 45.236.255.88 ainda não atualizada; implantação e validação operacional pendentes. |
 
+| 2026-12-24 | Auditoria funcional e mapa das duas fontes | Checkpoint `bad8cae` | App 2 e dois simuladores retomados. Chrome percorreu 11 abas e confirmou rota Dirija Bem simulada e análise por datas. Polling Tracker sem sobreposição. 654 testes backend, 119 frontend, build e R7 técnico aprovados. Busca de viagens por alvo/data, disparo externo automático e homologação humana pendentes. Relatório, matriz e roteiro em docs com data 2026-12-24. |
+
 ---
 
 ## Apêndice A — Endpoints

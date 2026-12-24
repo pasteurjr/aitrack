@@ -273,10 +273,10 @@ export const dirijabemService = {
   getUsers: <T = unknown[]>() => apiClient.get<T>('/dirijabem/users'),
   startUserTrip: <T = unknown>(userId: number) =>
     apiClient.post<T>(`/dirijabem/user/${userId}/start`),
-  getUserPosition: <T = unknown>(userId: number) =>
-    apiClient.get<T>(`/dirijabem/user/${userId}/position`),
-  getUserRoute: <T = unknown[]>(userId: number) =>
-    apiClient.get<T>(`/dirijabem/user/${userId}/route`),
+  getUserPosition: <T = unknown>(userId: number, source: 'live' | 'simulation' = 'live') =>
+    apiClient.get<T>(`/dirijabem/user/${userId}/position`, { params: { source } }),
+  getUserRoute: <T = unknown[]>(userId: number, source: 'live' | 'simulation' = 'live') =>
+    apiClient.get<T>(`/dirijabem/user/${userId}/route`, { params: { source } }),
   getUserLastPoint: <T = unknown>(userId: number) =>
     apiClient.get<T>(`/dirijabem/user/${userId}/last-point`),
 };
