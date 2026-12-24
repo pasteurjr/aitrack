@@ -3,26 +3,17 @@ from datetime import datetime, timedelta
 import pytest
 
 from server import dirijabem_geofence_ingestor as ingestor
-from server.dirijabem_geofence_ingestor import IngestorState
+from server.dirijabem_geofence_ingestor import rewind_start
 
 
-def _position(position_id, trip_id=5, **fields):
-    return {
-        'position_id': position_id, 'observed_at': datetime(2026, 1, 1),
-        'longitude': -46.6, 'latitude': -23.5, 'has_coords': 1,
-        'user_id': 1, 'plate': 'TESTE', 'trip_id': trip_id,
-        'recent_sample': False, 'historical_sample': False, 'speed_kmh': None,
-        'direction_variation': None, **fields,
-    }
+def test_rewind_keeps_overlap_for_out_of_order_commits():
+    assert rewind_start(20_000, window=10_000) == 10_000
+    assert rewind_start(500, window=10_000) == 0
 
 
 class FakeCursor:
-    def __init__(self, attempts=1, fresh=None, by_id=None, receipts=(), retry=()):
+    def __init__(self, attempts=1):
         self.attempts = attempts
-        self.fresh = [_position(101), _position(102)] if fresh is None else fresh
-        self.by_id = by_id or {}
-        self.receipts = set(receipts)
-        self.retry = list(retry)
         self.one = None
         self.many = []
         self.statements = []
@@ -30,22 +21,27 @@ class FakeCursor:
     def execute(self, sql, params=()):
         normalized = ' '.join(sql.split())
         self.statements.append((normalized, params))
-        self.many = []
         if 'SELECT last_external_id' in normalized:
             self.one = {'last_external_id': 100}
-        elif 'SELECT l.LOCDADCOD AS position_id' in normalized:
-            if 'IN (' in normalized:
-                self.many = [self.by_id[i] for i in params if i in self.by_id]
-            elif 'LOCDADCOD <= %s' in normalized:
-                self.many = []
-            else:
-                self.many = self.fresh
+        elif 'SELECT LOCDADCOD AS scan_id' in normalized:
+            self.many = [{'scan_id':101},{'scan_id':102}]
         elif 'SELECT external_position_id FROM monitoramento.source_position_receipts' in normalized:
-            self.many = [{'external_position_id': i} for i in params[1:] if int(i) in self.receipts]
-        elif 'status = \'retry\'' in normalized:
-            self.many = [{'external_position_id': str(i)} for i in self.retry]
-        elif 'FROM dirijabem.localizacaodados WHERE CODVIA' in normalized:
             self.many = []
+        elif 'SELECT l.LOCDADCOD AS position_id' in normalized:
+            self.many = [
+                {
+                    'position_id': 101, 'observed_at': datetime(2026, 1, 1),
+                    'longitude': -46.6, 'latitude': -23.5,
+                    'user_id': 1, 'plate': 'TESTE',
+                    'recent_sample': False, 'historical_sample': False, 'speed_kmh': None,
+                },
+                {
+                    'position_id': 102, 'observed_at': datetime(2026, 1, 1),
+                    'longitude': -46.6, 'latitude': -23.5,
+                    'user_id': 1, 'plate': 'TESTE',
+                    'recent_sample': False, 'historical_sample': False, 'speed_kmh': None,
+                },
+            ]
         elif 'SELECT attempts FROM monitoramento.source_ingestion_failures' in normalized:
             self.one = {'attempts': self.attempts}
 
@@ -60,8 +56,8 @@ class FakeCursor:
 
 
 class FakeConnection:
-    def __init__(self, attempts=1, **cursor_options):
-        self.cursor_instance = FakeCursor(attempts, **cursor_options)
+    def __init__(self, attempts=1):
+        self.cursor_instance = FakeCursor(attempts)
         self.commits = 0
 
     def cursor(self, dictionary=False):
@@ -111,128 +107,6 @@ def test_poll_quarantines_after_retry_limit(monkeypatch):
     assert any('source_position_receipts' in sql for sql in statements)
 
 
-def _statements(connection):
-    return [sql for sql, _params in connection.cursor_instance.statements]
-
-
-def test_poll_reads_by_primary_key_cursor_without_rewind_or_regexp(monkeypatch):
-    connection = FakeConnection()
-    monkeypatch.setattr(ingestor, 'evaluate_dirijabem_position', lambda **_kwargs: [])
-
-    assert ingestor.poll_once(connection, IngestorState()) == 2
-    statements = _statements(connection)
-    fresh = [sql for sql in statements if 'ORDER BY l.LOCDADCOD LIMIT' in sql]
-    assert len(fresh) == 1 and 'WHERE l.LOCDADCOD > %s' in fresh[0]
-    assert not any('REGEXP' in sql or 'CAST(' in sql for sql in statements)
-    # Nenhuma subconsulta correlacionada para os pontos anteriores.
-    assert not any('SELECT prior.LOCDADCOD' in sql for sql in statements)
-    offset_update = next(params for sql, params in connection.cursor_instance.statements
-                         if 'SET last_external_id' in sql)
-    assert offset_update[0] == 102
-
-
-def test_receipted_and_coordinate_less_positions_are_not_processed(monkeypatch):
-    connection = FakeConnection(fresh=[
-        _position(101), _position(102, has_coords=0), _position(103, user_id=None),
-        _position(104),
-    ], receipts={104})
-    evaluated = []
-    monkeypatch.setattr(ingestor, 'evaluate_dirijabem_position',
-                        lambda **kwargs: evaluated.append(kwargs['external_position_id']))
-
-    assert ingestor.poll_once(connection, IngestorState()) == 1
-    assert evaluated == [101]
-
-
-def test_id_gap_is_rechecked_by_id_and_expires(monkeypatch):
-    state = IngestorState()
-    late = _position(102)
-    connection = FakeConnection(fresh=[_position(101), _position(103)], by_id={102: late})
-    evaluated = []
-    monkeypatch.setattr(ingestor, 'evaluate_dirijabem_position',
-                        lambda **kwargs: evaluated.append(kwargs['external_position_id']))
-    clock = [1000.0]
-    monkeypatch.setattr(ingestor.time, 'monotonic', lambda: clock[0])
-
-    # O ID 102 ainda não estava visível: vira buraco rastreado.
-    connection.cursor_instance.by_id = {}
-    assert ingestor.poll_once(connection, state) == 2
-    assert sorted(state.gaps) == [102]
-
-    # O commit atrasado aparece: é lido só pelo ID e processado uma vez.
-    connection.cursor_instance.fresh = []
-    connection.cursor_instance.by_id = {102: late}
-    assert ingestor.poll_once(connection, state) == 1
-    assert evaluated == [101, 103, 102]
-    assert state.gaps == {}
-
-    # Buraco que nunca aparece (rollback) expira após a janela.
-    state.track_gaps(110, clock[0])
-    assert sorted(state.gaps) == list(range(104, 110))
-    clock[0] += ingestor.GAP_WINDOW_SECONDS + 1
-    assert state.open_gaps(clock[0]) == []
-
-
-def test_failed_position_is_retried_by_id(monkeypatch):
-    connection = FakeConnection(fresh=[], by_id={90: _position(90)}, retry=[90])
-    evaluated = []
-    monkeypatch.setattr(ingestor, 'evaluate_dirijabem_position',
-                        lambda **kwargs: evaluated.append(kwargs['external_position_id']))
-
-    state = IngestorState()
-    state.started = True
-    assert ingestor.poll_once(connection, state) == 1
-    assert evaluated == [90]
-
-
-def test_previous_points_come_from_memory_after_first_lookup(monkeypatch):
-    state = IngestorState()
-    connection = FakeConnection(fresh=[
-        _position(201, speed_kmh=40, direction_variation=1.0),
-        _position(202, speed_kmh=50, direction_variation=2.0),
-        _position(203, speed_kmh=60, direction_variation=3.0),
-    ])
-    seen = []
-    monkeypatch.setattr(ingestor, 'evaluate_dirijabem_position', lambda **_kwargs: [])
-    original = ingestor._process_row
-
-    def capture(conn, cursor, row, simulated):
-        seen.append((row['position_id'], row['previous_speed_kmh'],
-                     row['previous_direction_variation'], row['previous_previous_at']))
-        return original(conn, cursor, row, simulated)
-    monkeypatch.setattr(ingestor, '_process_row', capture)
-
-    assert ingestor.poll_once(connection, state) == 3
-    lookups = [sql for sql in _statements(connection) if 'WHERE CODVIA = %s' in sql]
-    assert len(lookups) == 1
-    assert [item[:3] for item in seen] == [(201, None, None), (202, 40, 1.0), (203, 50, 2.0)]
-    assert seen[2][3] == datetime(2026, 1, 1)
-
-
-def test_run_forever_backs_off_when_idle(monkeypatch):
-    sleeps = []
-
-    class Stop(Exception):
-        pass
-
-    class Connection(FakeConnection):
-        def is_connected(self):
-            return True
-    connection = Connection(fresh=[])
-    monkeypatch.setattr(ingestor, 'get_connection', lambda: connection)
-    monkeypatch.setattr(ingestor, 'purge_receipts', lambda _conn: 0)
-
-    def sleep(seconds):
-        sleeps.append(seconds)
-        if len(sleeps) == 6:
-            raise Stop
-    monkeypatch.setattr(ingestor.time, 'sleep', sleep)
-    with pytest.raises(Stop):
-        ingestor.run_forever()
-    assert sleeps[0] == min(ingestor.MAX_IDLE_SECONDS, ingestor.POLL_SECONDS * 2)
-    assert sleeps == sorted(sleeps) and sleeps[-1] == ingestor.MAX_IDLE_SECONDS
-
-
 @pytest.mark.parametrize(('previous', 'current', 'seconds', 'expected'), [
     (60, 25, 2, 'harsh_brake'),
     (25, 45, 2, 'harsh_accel'),
@@ -274,3 +148,119 @@ def test_dirijabem_speed_uses_trip_history_to_rearm_outside_hysteresis(last_spee
     rule = {'speed_limit': 80, 'speed_limit_policy_id': 1, 'speed_limit_policy_version': 1}
     assert bool(ingestor._speeding_event(cursor, row, rule)) is expected
     assert ingestor._speeding_event(cursor, row, None) is None
+
+
+def test_receipted_page_advances_cursor_without_loading_context(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT external_position_id FROM monitoramento.source_position_receipts' in sql:
+            conn.cursor_instance.many = [{'external_position_id':'101'}, {'external_position_id':'102'}]
+    monkeypatch.setattr(conn.cursor_instance,'execute',execute)
+    monkeypatch.setattr(ingestor,'get_connection',lambda:conn)
+    assert ingestor.poll_once()==0
+    statements=conn.cursor_instance.statements
+    assert not any('SELECT l.LOCDADCOD AS position_id' in query for query,_ in statements)
+    assert any('SET last_external_id' in query and params[0]==102 for query,params in statements)
+
+
+def test_idle_replay_is_bounded_and_scheduled(monkeypatch):
+    conn=FakeConnection()
+    base=conn.cursor_instance.execute
+    scans=[]
+    def execute(sql,params=()):
+        base(sql,params)
+        if 'SELECT LOCDADCOD AS scan_id' in sql:
+            scans.append(params)
+            conn.cursor_instance.many=[]
+        elif 'SELECT external_position_id FROM monitoramento.source_ingestion_failures' in sql:
+            conn.cursor_instance.many=[]
+    monkeypatch.setattr(conn.cursor_instance,'execute',execute)
+    monkeypatch.setattr(ingestor,'get_connection',lambda:conn)
+    monkeypatch.setattr(ingestor.time,'monotonic',lambda:100.)
+    state=ingestor.ReplayState()
+    assert ingestor.poll_once(state)==0
+    assert scans==[(100,ingestor.BATCH_SIZE),(0,100,ingestor.BATCH_SIZE)]
+    assert state.cursor is None and state.next_at==100.+ingestor.REPLAY_SECONDS
+    scans.clear()
+    assert ingestor.poll_once(state)==0
+    assert scans==[(100,ingestor.BATCH_SIZE)]
+
+
+def test_run_loop_waits_after_empty_and_full_batches(monkeypatch):
+    calls=[]
+    class StopLoop(Exception):pass
+    monkeypatch.setattr(ingestor,'poll_once',lambda state: 0)
+    def sleep(seconds):
+        calls.append(seconds)
+        raise StopLoop()
+    monkeypatch.setattr(ingestor.time,'sleep',sleep)
+    with pytest.raises(StopLoop):ingestor.run_forever()
+    assert calls==[ingestor.IDLE_SECONDS]
+    monkeypatch.setattr(ingestor,'poll_once',lambda state:ingestor.BATCH_SIZE)
+    with pytest.raises(StopLoop):ingestor.run_forever()
+    assert calls[-1]==ingestor.POLL_SECONDS
+
+
+def test_retry_below_watermark_does_not_move_it_backwards(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+    evaluated = []
+
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT LOCDADCOD AS scan_id' in sql:
+            conn.cursor_instance.many = []
+        elif 'SELECT external_position_id FROM monitoramento.source_ingestion_failures' in sql:
+            conn.cursor_instance.many = [{'external_position_id': '90'}]
+        elif 'SELECT l.LOCDADCOD AS position_id' in sql:
+            row = conn.cursor_instance.many[0]
+            row['position_id'] = 90
+            conn.cursor_instance.many = [row]
+
+    monkeypatch.setattr(conn.cursor_instance, 'execute', execute)
+    monkeypatch.setattr(ingestor, 'get_connection', lambda: conn)
+    monkeypatch.setattr(ingestor, 'evaluate_dirijabem_position',
+                        lambda **kwargs: evaluated.append(kwargs['external_position_id']))
+    assert ingestor.poll_once() == 1
+    assert evaluated == [90]
+    assert not any('SET last_external_id' in sql for sql, _ in conn.cursor_instance.statements)
+
+
+def test_read_failure_does_not_advance_watermark(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT LOCDADCOD AS scan_id' in sql:
+            raise RuntimeError('connection interrupted')
+
+    monkeypatch.setattr(conn.cursor_instance, 'execute', execute)
+    monkeypatch.setattr(ingestor, 'get_connection', lambda: conn)
+    with pytest.raises(RuntimeError, match='connection interrupted'):
+        ingestor.poll_once()
+    assert not any('SET last_external_id' in sql for sql, _ in conn.cursor_instance.statements)
+
+
+def test_replay_clips_to_retained_receipt_window(monkeypatch):
+    conn = FakeConnection()
+    base = conn.cursor_instance.execute
+    scans = []
+
+    def execute(sql, params=()):
+        base(sql, params)
+        if 'SELECT last_external_id' in sql:
+            conn.cursor_instance.one = {'last_external_id': 30_000}
+        elif 'SELECT LOCDADCOD AS scan_id' in sql:
+            scans.append(params)
+            conn.cursor_instance.many = []
+        elif 'SELECT external_position_id FROM monitoramento.source_ingestion_failures' in sql:
+            conn.cursor_instance.many = []
+
+    monkeypatch.setattr(conn.cursor_instance, 'execute', execute)
+    monkeypatch.setattr(ingestor, 'get_connection', lambda: conn)
+    state = ingestor.ReplayState(cursor=10_000, upper=25_000)
+    assert ingestor.poll_once(state) == 0
+    assert scans[-1] == (ingestor.rewind_start(30_000), 25_000, ingestor.BATCH_SIZE)
