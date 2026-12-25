@@ -296,3 +296,16 @@ Resultado esperado: configurar as chaves fornecidas, disponibilizar Anthropic e 
 ## 14. Auditoria funcional e roteiro de validação — 24/12/2026
 
 Esperado: iniciar aplicação e simuladores, confrontar requisitos e validar os fluxos acessíveis. Obtido: duas fontes gravando, 11 abas percorridas, rota Dirija Bem simulada e filtro de análises por datas verificados. Corrigido o acúmulo de consultas simultâneas do Tracker no mapa. 654 backend e 119 frontend passaram. Checkpoint `bad8cae`. [Auditoria](docs/AUDITORIA_FUNCIONAL_AITRACK_2026-12-24.md) · [Matriz](docs/MATRIZ_REQUISITOS_AITRACK_2026-12-24.md) · [Roteiro](docs/ROTEIRO_VALIDACAO_AITRACK_2026-12-24.md). Busca de viagens por alvo e datas, desempenho SQL Tracker, execução externa automática e aceite R7 seguem pendentes.
+
+## 15. Estado funcional consolidado · 25/12/2026
+
+A verificação reuniu a API da máquina, os simuladores ativos, o Chrome, os testes isolados e as evidências anteriores. A [matriz de 25/12](docs/ESTADO_REQUISITOS_AITRACK_2026-12-25.md) dá estado a cada um dos 74 itens e às 37 entregas do handoff. O [relatório consolidado](docs/ESTADO_ATUAL_AITRACK_2026-12-25.md) explica o que funciona, os bloqueios, os critérios de R1–R8 e a ordem de correção.
+
+O próximo bloco é a consulta de sensores. Esperado: a aba abre com as últimas leituras e as demais seções permanecem acessíveis sob falha de uma consulta. Observado na auditoria: mais de 15 s no alvo validado, com ordenação de grande volume. A implementação fica pendente, com aceite por comparação de plano de execução, tempo de resposta e Chrome.
+
+| Verificação | Resultado esperado | Resultado obtido |
+|---|---|---|
+| Telemetria dos dois simuladores | Alvos independentes e posição avançando em cada fonte. | Tracker e Dirija Bem avançaram nas amostras das 17h33. Origem simulada confirmada no Dirija Bem. |
+| Prontidão da operação | API e componentes essenciais disponíveis. | API responde e o MySQL está acessível. `/health/ready` devolveu 503, com serviço de ações em estado desconhecido. |
+| Ação automática de agente | Evento gera decisão e ação controlada com confirmação. | Há análises reais manuais e ensaio isolado. Prova contínua no modo misto segue pendente. |
+| Precisão da cerca em borda | Separar saídas reais de oscilação de GPS. | Na amostra rotulada houve 4 falsos positivos em 20 negativos e 16 falsos negativos em 20 positivos. Calibração pendente. |

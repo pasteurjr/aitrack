@@ -1,0 +1,27 @@
+{
+  "abas_navegadas": [
+    "Saúde",
+    "Timeline",
+    "Análises",
+    "Monitores AI",
+    "Incidentes",
+    "Eventos",
+    "Notificações",
+    "Agentes",
+    "Execuções IA",
+    "Replay",
+    "Dashboard"
+  ],
+  "selecao": {
+    "Veículo Tracker": {
+      "selecionado": false,
+      "quantidade_opcoes": 0,
+      "erro": "AssertionError"
+    },
+    "Motorista Dirija Bem": {
+      "selecionado": true,
+      "quantidade_opcoes": 11
+    }
+  },
+  "mapas": 1
+}

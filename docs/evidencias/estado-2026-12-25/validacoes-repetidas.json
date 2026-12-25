@@ -1,0 +1,91 @@
+{
+  "codigo": "7e3fb9a",
+  "backend_execucao_inicial": {
+    "aprovados": 652,
+    "falhas": 1,
+    "pulados": 13,
+    "falha": "test_worker_dispatches_only_matching_agents_and_persists_one_receipt",
+    "causa": "configuração de IA externa herdada pelo caso que requer fallback local"
+  },
+  "backend_repeticao_controlada": {
+    "aprovados": 653,
+    "falhas": 0,
+    "pulados": 13,
+    "segundos": 102.1,
+    "configuracao": {
+      "AITRACK_EXTERNAL_AI_IN_SIMULATION": "0",
+      "VITE_API_BASE_URL": "/api",
+      "R7_com_Chromium": true
+    }
+  },
+  "backend_sem_integracao": {
+    "aprovados": 633
+  },
+  "chromium_isolado_complementar": {
+    "aprovados": 2,
+    "segundos": 30.76,
+    "casos": [
+      "teclado e escopo de empresa",
+      "simuladores até incidentes e API"
+    ]
+  },
+  "frontend_app2": {
+    "aprovados": 119,
+    "build": "aprovado"
+  },
+  "frontend_app1": {
+    "aprovados": 1,
+    "build": "aprovado"
+  },
+  "parsers_legados": {
+    "aprovados": 1,
+    "falhas": 1,
+    "falha": "test_parse_suntech"
+  },
+  "r7": {
+    "deteccao": {
+      "tp": 21,
+      "fp": 0,
+      "fn": 2,
+      "tn": 14,
+      "fpr": 0.0,
+      "fpr_ci95": [
+        0.0,
+        0.2153
+      ],
+      "fnr": 0.08695652173913043,
+      "fnr_ci95": [
+        0.0242,
+        0.268
+      ]
+    },
+    "bordas_cercas": {
+      "tp": 4,
+      "fp": 4,
+      "fn": 16,
+      "tn": 16,
+      "fpr": 0.2,
+      "fpr_ci95": [
+        0.0807,
+        0.416
+      ],
+      "fnr": 0.8,
+      "fnr_ci95": [
+        0.584,
+        0.9193
+      ]
+    },
+    "restauracao": {
+      "snapshots_match": true,
+      "seconds_to_authenticated_read": 3.34,
+      "verified_incidents": {
+        "tracker": 1,
+        "dirijabem": 1
+      },
+      "verified_positions": {
+        "tracker": 3,
+        "dirijabem": 3
+      }
+    }
+  }
+}

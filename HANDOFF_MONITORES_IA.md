@@ -1224,6 +1224,9 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-24 | Auditoria funcional e mapa das duas fontes | Checkpoint `bad8cae` | App 2 e dois simuladores retomados. Chrome percorreu 11 abas e confirmou rota Dirija Bem simulada e análise por datas. Polling Tracker sem sobreposição. 654 testes backend, 119 frontend, build e R7 técnico aprovados. Busca de viagens por alvo/data, disparo externo automático e homologação humana pendentes. Relatório, matriz e roteiro em docs com data 2026-12-24. |
 
+
+| 2026-12-25 | Auditoria funcional consolidada | este commit | Reclassificadas as 37 entregas do handoff e 74 do plano. Prontidão 503, latência de sensores, inconsistências de score e autonomia parcial documentadas no [estado atual](docs/ESTADO_ATUAL_AITRACK_2026-12-25.md). |
+
 ---
 
 ## Apêndice A — Endpoints

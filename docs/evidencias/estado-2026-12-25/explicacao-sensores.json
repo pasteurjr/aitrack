@@ -1,0 +1,11 @@
+{
+  "veiculo_id": 1,
+  "sensor_id": 18,
+  "tipo": "external_voltage",
+  "limite_consulta_http_segundos": 15,
+  "resultado_consulta_http": "ReadTimeout",
+  "ordem_consulta": "created_at DESC, id DESC",
+  "colunas_indice_examinado": ["sensor_id", "observed_at", "id"],
+  "linhas_estimadas_explain": 210754,
+  "extra_explain": "Using filesort"
+}

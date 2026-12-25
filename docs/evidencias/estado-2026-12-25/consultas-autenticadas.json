@@ -1,0 +1,347 @@
+{
+  "data": "2026-12-25T11:52:14.349288-03:00",
+  "resultados": {
+    "prontidao": {
+      "http": 503,
+      "ms": 98,
+      "status": "not_ready",
+      "blocker_count": 1,
+      "database": true,
+      "listas": {}
+    },
+    "saude": {
+      "http": 200,
+      "ms": 193,
+      "schema_version": "integration-health.v1",
+      "listas": {
+        "active_alerts": 0,
+        "components": 9,
+        "history": 0
+      },
+      "componentes": [
+        {
+          "component_key": "action_worker",
+          "source_code": null,
+          "status": "unknown",
+          "reason_code": null,
+          "last_success_at": null,
+          "freshness": null
+        },
+        {
+          "component_key": "database",
+          "source_code": null,
+          "status": "unknown",
+          "reason_code": null,
+          "last_success_at": null,
+          "freshness": null
+        },
+        {
+          "component_key": "dirijabem_ingestion",
+          "source_code": null,
+          "status": "healthy",
+          "reason_code": null,
+          "last_success_at": "2026-12-25T14:51:51.628658+00:00",
+          "freshness": null
+        },
+        {
+          "component_key": "tracker_ingestion",
+          "source_code": null,
+          "status": "healthy",
+          "reason_code": null,
+          "last_success_at": "2026-12-25T14:51:55.880405+00:00",
+          "freshness": null
+        },
+        {
+          "component_key": "agent_worker",
+          "source_code": null,
+          "status": "unknown",
+          "reason_code": null,
+          "last_success_at": null,
+          "freshness": null
+        },
+        {
+          "component_key": "ai_provider",
+          "source_code": null,
+          "status": "unknown",
+          "reason_code": null,
+          "last_success_at": null,
+          "freshness": null
+        },
+        {
+          "component_key": "message_provider",
+          "source_code": null,
+          "status": "unknown",
+          "reason_code": null,
+          "last_success_at": null,
+          "freshness": null
+        },
+        {
+          "component_key": "report_worker",
+          "source_code": null,
+          "status": "unknown",
+          "reason_code": null,
+          "last_success_at": null,
+          "freshness": null
+        },
+        {
+          "component_key": "voice_provider",
+          "source_code": null,
+          "status": "unknown",
+          "reason_code": null,
+          "last_success_at": null,
+          "freshness": null
+        }
+      ]
+    },
+    "modo": {
+      "http": 200,
+      "ms": 92,
+      "schema_version": "runtime-environment.v1",
+      "mode": "mixed",
+      "listas": {
+        "issues": 1,
+        "sources": 2
+      }
+    },
+    "sessao": {
+      "http": 200,
+      "ms": 110,
+      "schema_version": "auth-session.v1",
+      "listas": {
+        "permissions": 22,
+        "roles": 1
+      }
+    },
+    "frota": {
+      "http": 200,
+      "ms": 202,
+      "schema_version": "vehicle.v1",
+      "total": 22,
+      "listas": {
+        "vehicles": 22
+      }
+    },
+    "posicoes-tracker": {
+      "http": 200,
+      "ms": 5701,
+      "itens": 10
+    },
+    "motoristas": {
+      "http": 200,
+      "ms": 197,
+      "itens": 11
+    },
+    "pessoal": {
+      "http": 200,
+      "ms": 339,
+      "is_recent": false,
+      "timestamp": "2026-12-21T18:36:35",
+      "source_kind": "live",
+      "listas": {}
+    },
+    "simulado": {
+      "http": 200,
+      "ms": 258,
+      "is_recent": true,
+      "timestamp": "2026-12-25T11:51:58",
+      "source_kind": "simulation",
+      "codvia": 951808,
+      "listas": {}
+    },
+    "sensores": {
+      "erro": "ReadTimeout"
+    },
+    "estado-patrimonial": {
+      "http": 200,
+      "ms": 238,
+      "schema_version": "vehicle-security-state.v1",
+      "listas": {
+        "history": 2
+      }
+    },
+    "episodios-sensores": {
+      "http": 200,
+      "ms": 270,
+      "schema_version": "detector-episodes.v1",
+      "count": 0,
+      "listas": {
+        "episodes": 0
+      }
+    },
+    "comandos": {
+      "http": 401,
+      "ms": 167,
+      "code": "COMMAND_AUTHENTICATION_REQUIRED",
+      "listas": {}
+    },
+    "cercas": {
+      "http": 200,
+      "ms": 228,
+      "schema_version": "geofence-list.v1",
+      "total": 4,
+      "listas": {
+        "geofences": 4
+      }
+    },
+    "cercas-ao-vivo": {
+      "http": 200,
+      "ms": 255,
+      "schema_version": "geofence-live-state.v1",
+      "listas": {
+        "geofences": 4
+      }
+    },
+    "revisoes-cerca": {
+      "http": 200,
+      "ms": 250,
+      "schema_version": "geofence-reviews.v1",
+      "listas": {
+        "reviews": 100
+      }
+    },
+    "incidentes": {
+      "http": 200,
+      "ms": 243,
+      "schema_version": "incident-list.v1",
+      "total": 11134,
+      "listas": {
+        "incidents": 3
+      },
+      "ids": [
+        42,
+        43,
+        44
+      ]
+    },
+    "classificacoes": {
+      "http": 200,
+      "ms": 95,
+      "schema_version": "incident-classification.v1",
+      "listas": {
+        "false_negative_reasons": 8,
+        "false_positive_reasons": 8,
+        "true_positive_reasons": 5
+      }
+    },
+    "monitores": {
+      "http": 200,
+      "ms": 307,
+      "itens": 8
+    },
+    "alvos-monitor": {
+      "http": 200,
+      "ms": 245,
+      "itens": 3
+    },
+    "definicoes": {
+      "http": 200,
+      "ms": 204,
+      "schema_version": "agent-definitions.v1",
+      "count": 8,
+      "listas": {
+        "agents": 8
+      }
+    },
+    "configuracoes": {
+      "http": 200,
+      "ms": 374,
+      "schema_version": "agent-configurations.v1",
+      "count": 4,
+      "listas": {
+        "configurations": 4
+      }
+    },
+    "execucoes": {
+      "http": 200,
+      "ms": 356,
+      "schema_version": "agent-runs.v1",
+      "count": 5,
+      "listas": {
+        "runs": 5
+      },
+      "execucoes": [
+        {
+          "id": 13,
+          "provider_code": "deepseek",
+          "model_code": "deepseek-flash",
+          "status": "succeeded",
+          "trigger_type": "manual"
+        },
+        {
+          "id": 11,
+          "provider_code": "anthropic",
+          "model_code": "claude-sonnet-5-5",
+          "status": "succeeded",
+          "trigger_type": "manual"
+        },
+        {
+          "id": 10,
+          "provider_code": "anthropic",
+          "model_code": "claude-sonnet-5-5",
+          "status": "failed",
+          "trigger_type": "manual"
+        },
+        {
+          "id": 8,
+          "provider_code": "simulation-rules",
+          "model_code": "rules-v1",
+          "status": "succeeded",
+          "trigger_type": "event"
+        },
+        {
+          "id": 7,
+          "provider_code": "simulation-rules",
+          "model_code": "rules-v1",
+          "status": "succeeded",
+          "trigger_type": "event"
+        }
+      ]
+    },
+    "eventos": {
+      "http": 200,
+      "ms": 174,
+      "itens": 4
+    },
+    "timeline": {
+      "http": 200,
+      "ms": 197,
+      "itens": 3
+    },
+    "avisos": {
+      "http": 200,
+      "ms": 189,
+      "schema_version": "internal-notifications.v1",
+      "count": 0,
+      "listas": {
+        "notifications": 0
+      }
+    },
+    "rotas-planejadas": {
+      "http": 200,
+      "ms": 287,
+      "schema_version": "routes.v1",
+      "count": 0,
+      "listas": {
+        "routes": 0
+      }
+    },
+    "analise": {
+      "http": 200,
+      "ms": 327,
+      "schema_version": "behavior-analytics.v1",
+      "listas": {}
+    },
+    "sla": {
+      "http": 200,
+      "ms": 293,
+      "schema_version": "operations-metrics.v1",
+      "listas": {}
+    },
+    "detalhe-incidente": {
+      "http": 200,
+      "ms": 428,
+      "schema_version": "incident-detail.v1",
+      "listas": {}
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "data": "2026-12-25T17:33:33.187425-03:00",
+  "primeira": {
+    "tracker": {
+      "itens": 10,
+      "mais_recente": "2026-12-25T20:33:03"
+    },
+    "dirijabem": {
+      "origem": "simulation",
+      "mais_recente": "2026-12-25T17:33:03"
+    }
+  },
+  "segunda": {
+    "tracker": {
+      "itens": 10,
+      "mais_recente": "2026-12-25T20:33:23"
+    },
+    "dirijabem": {
+      "origem": "simulation",
+      "mais_recente": "2026-12-25T17:33:24"
+    }
+  },
+  "avancou": {
+    "tracker": true,
+    "dirijabem": true
+  }
+}
