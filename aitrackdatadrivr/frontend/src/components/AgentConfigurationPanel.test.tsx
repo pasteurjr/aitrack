@@ -105,7 +105,7 @@ test('carrega a versão ativa como base sem alterar a versão em uso ou ativar i
 });
 
 
-test.each([['anthropic','claude-sonnet-5-5'],['deepseek','deepseek-flash']])('seleciona modelo inicial do provedor %s', async (provider, model) => {
+test.each([['anthropic','claude-sonnet-5-5'],['deepseek','deepseek-flash'],['claude_code_api','claude-opus-5-6']])('seleciona modelo inicial do provedor %s', async (provider, model) => {
   render(<AgentConfigurationPanel />);
   fireEvent.change(await screen.findByLabelText('Provedor'), { target: { value: provider } });
   expect(screen.getByLabelText('Modelo')).toHaveValue(model);

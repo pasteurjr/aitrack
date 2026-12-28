@@ -14,6 +14,13 @@ SCHEMA_PATH = (
     / 'schemas'
     / 'vehicle_monitoring_decision_v1.json'
 )
+CLAUDE_CODE_PROVIDER = 'claude_code_api'
+CLAUDE_CODE_BASE_URL = 'https://camerascasas.no-ip.info:4443/v1'
+CLAUDE_CODE_DEFAULT_MODEL = 'claude-opus-5-6'
+CLAUDE_CODE_TIMEOUT_SECONDS = 2400
+CLAUDE_CODE_RETRIES = 2
+# A reserva cobre todas as tentativas de rede, o backoff e a gravação da decisão.
+CLAUDE_CODE_LEASE_SECONDS = CLAUDE_CODE_TIMEOUT_SECONDS * (CLAUDE_CODE_RETRIES + 1) + 180
 
 
 class ProviderError(RuntimeError):
@@ -26,6 +33,10 @@ class ProviderConfigurationError(ProviderError):
 
 class ProviderResponseError(ProviderError):
     code = 'AI_PROVIDER_INVALID_RESPONSE'
+
+
+class ProviderTruncatedResponse(ProviderResponseError):
+    code = 'AI_PROVIDER_RESPONSE_TRUNCATED'
 
 
 @dataclass(frozen=True)
@@ -54,6 +65,8 @@ class DecisionResult:
     fallback_used: bool = False
     fallback_reason: Optional[str] = None
     primary_provider: Optional[str] = None
+    http_status: Optional[int] = None
+    finish_reason: Optional[str] = None
 
 
 class DecisionProvider(Protocol):
@@ -78,7 +91,8 @@ def _schema_prompt(request: DecisionRequest) -> str:
 
 
 def _validated_result(provider: str, request: DecisionRequest, raw_text: str,
-                      request_id=None, input_tokens=None, output_tokens=None, resolved_model=None):
+                      request_id=None, input_tokens=None, output_tokens=None, resolved_model=None,
+                      *, http_status=None, finish_reason=None):
     try:
         value = json.loads(raw_text)
         canonical, digest = canonical_decision(value)
@@ -88,6 +102,7 @@ def _validated_result(provider: str, request: DecisionRequest, raw_text: str,
         provider=provider, model=resolved_model or request.model, provider_request_id=request_id,
         decision=value, canonical_json=canonical, decision_sha256=digest,
         input_tokens=input_tokens, output_tokens=output_tokens,
+        http_status=http_status, finish_reason=finish_reason,
     )
 
 
@@ -227,6 +242,65 @@ class DeterministicDecisionProvider:
         )
 
 
+class ClaudeCodeDecisionProvider:
+    provider_code = CLAUDE_CODE_PROVIDER
+
+    def __init__(self, api_key, base_url, model, effort, client=None):
+        if not api_key:
+            raise ProviderConfigurationError('CLAUDE_API_KEY não configurada')
+        if base_url.rstrip('/') != CLAUDE_CODE_BASE_URL:
+            raise ProviderConfigurationError('CLAUDE_API_BASE_URL inválida')
+        if effort not in {'low', 'medium', 'high', 'xhigh', 'max'}:
+            raise ProviderConfigurationError('CLAUDE_API_REASONING_EFFORT inválido')
+        if client is None:
+            from openai import DefaultHttpxClient, OpenAI
+            client = OpenAI(
+                base_url=CLAUDE_CODE_BASE_URL,
+                api_key=api_key,
+                timeout=CLAUDE_CODE_TIMEOUT_SECONDS,
+                max_retries=CLAUDE_CODE_RETRIES,
+                http_client=DefaultHttpxClient(follow_redirects=False),
+            )
+        self.client = client
+        self.model = model
+        self.effort = effort
+
+    def generate_decision(self, request: DecisionRequest) -> DecisionResult:
+        from openai import APIConnectionError, APIStatusError
+
+        model = request.model or self.model
+        try:
+            raw = self.client.chat.completions.with_raw_response.create(
+                model=model,
+                messages=[{'role': 'system', 'content': request.instructions},
+                          {'role': 'user', 'content': _schema_prompt(request)}],
+                max_tokens=request.max_output_tokens,
+                extra_body={'reasoning_effort': self.effort},
+            )
+            response = raw.parse()
+            if not response.choices:
+                raise ProviderResponseError('Claude Code API retornou resposta sem escolhas')
+            choice = response.choices[0]
+            if choice.finish_reason == 'length':
+                raise ProviderTruncatedResponse('Claude Code API retornou uma decisão incompleta')
+            if choice.finish_reason != 'stop':
+                raise ProviderResponseError('Claude Code API não concluiu a decisão')
+            usage = response.usage
+            return _validated_result(
+                self.provider_code, request, choice.message.content, response.id,
+                getattr(usage, 'prompt_tokens', None), getattr(usage, 'completion_tokens', None),
+                response.model or model, http_status=raw.status_code, finish_reason=choice.finish_reason,
+            )
+        except ProviderError:
+            raise
+        except APIStatusError as exc:
+            raise ProviderError(f'Claude Code API retornou HTTP {exc.status_code}') from None
+        except APIConnectionError:
+            raise ProviderError('Claude Code API inacessível antes de resposta HTTP') from None
+        except Exception:
+            raise ProviderResponseError('Claude Code API retornou uma resposta inválida') from None
+
+
 def create_provider(provider_code: str, environ: Mapping[str, str] = os.environ,
                     client=None) -> DecisionProvider:
     code = str(provider_code or '').strip().lower()
@@ -238,5 +312,13 @@ def create_provider(provider_code: str, environ: Mapping[str, str] = os.environ,
         return DeepSeekDecisionProvider(
             environ.get('DEEPSEEK_API_KEY', ''), client,
             environ.get('DEEPSEEK_BASE_URL') or environ.get('DEEPSEEK_API_BASE') or 'https://api.deepseek.com',
+        )
+    if code == CLAUDE_CODE_PROVIDER:
+        return ClaudeCodeDecisionProvider(
+            environ.get('CLAUDE_API_KEY', ''),
+            environ.get('CLAUDE_API_BASE_URL', ''),
+            environ.get('CLAUDE_API_MODEL') or CLAUDE_CODE_DEFAULT_MODEL,
+            environ.get('CLAUDE_API_REASONING_EFFORT', 'medium'),
+            client,
         )
     raise ProviderConfigurationError(f'Provedor não suportado: {code or "ausente"}')

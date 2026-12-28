@@ -14,7 +14,7 @@ from .agent_read_tools import AgentReadToolService, ToolScope
 from .agent_run_db import create_run, finish_run
 from .agent_simulation_provider import SimulationFallbackProvider, SimulationRulesProvider
 from .agent_tool_policy import load_tool_policy
-from .ai_provider import DecisionRequest, create_provider
+from .ai_provider import CLAUDE_CODE_LEASE_SECONDS, CLAUDE_CODE_PROVIDER, DecisionRequest, create_provider
 from .ai_resilience import (
     CircuitBreaker, ResilientDecisionProvider, SafeHumanFallbackProvider,
 )
@@ -137,6 +137,23 @@ class AnalysisJobRepository:
             except Exception:
                 pass
             cursor.close();conn.close()
+
+    def extend_claude_code_lease(self, job_id: int, worker_id: str):
+        conn = get_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("""
+                UPDATE monitoramento.agent_analysis_jobs
+                   SET lease_expires_at=TIMESTAMPADD(SECOND,%s,CURRENT_TIMESTAMP(6))
+                 WHERE id=%s AND status='claimed' AND claimed_by=%s
+                   AND lease_expires_at>CURRENT_TIMESTAMP(6)
+            """, (CLAUDE_CODE_LEASE_SECONDS, job_id, worker_id))
+            if cursor.rowcount != 1:
+                raise AnalysisJobConflict('Reserva do job expirou antes da análise')
+            conn.commit()
+        finally:
+            cursor.close()
+            conn.close()
 
     def load_work(self, job_id: int):
         conn=get_connection();cursor=conn.cursor(dictionary=True)
@@ -272,6 +289,12 @@ class AgentAnalysisWorker:
                          'severity':work['severity'],'status':work['incident_status'],
                          'primary_source':work.get('primary_source')}
             context={'incident_snapshot':work['context_snapshot'],'tools':tool_context}
+            timeout_seconds = int(work['limits']['timeout_seconds'])
+            if work['provider_code'] == CLAUDE_CODE_PROVIDER and (
+                not self.automatic_only or external_ai_in_simulation()
+            ):
+                self.repository.extend_claude_code_lease(job['id'], self.worker_id)
+                timeout_seconds = CLAUDE_CODE_LEASE_SECONDS - 60
             run=self.run_creator(work['agent_key'],{
                 'trigger_type':'event',
                 'idempotency_key':f"{job['idempotency_key']}:attempt:{job['attempt_count']}",
@@ -283,7 +306,7 @@ class AgentAnalysisWorker:
                 model=work['model_code'],instructions=work['instructions'],input=input_value,
                 context=context,max_output_tokens=int(work['limits'].get('max_output_tokens',2000)),
                 temperature=float(work['decision_policy'].get('temperature',0)),
-                timeout_seconds=int(work['limits']['timeout_seconds']),
+                timeout_seconds=timeout_seconds,
                 correlation_id=job['correlation_id'])
             result=self.provider_factory(work).generate_decision(request)
             latency=max(0,int((self.clock()-started)*1000))
@@ -301,6 +324,9 @@ class AgentAnalysisWorker:
                 'input_tokens':result.input_tokens,'output_tokens':result.output_tokens,
                 'cost_usd':result.cost_usd,
             }
+            if getattr(result, 'http_status', None) is not None:
+                finish_payload['output']['http_status'] = result.http_status
+                finish_payload['output']['finish_reason'] = result.finish_reason
             if self.automatic_only:
                 finish_payload['analysis_lease'] = (job['id'], self.worker_id)
                 finish_payload['output']['decision_provider'] = result.provider
@@ -330,12 +356,16 @@ class AgentAnalysisWorker:
             return {'job_id':job['id'],'run_id':run and run.get('id'),'status':'failed','error_code':code}
 
 
+def external_ai_in_simulation():
+    return os.getenv('AITRACK_EXTERNAL_AI_IN_SIMULATION', '0') == '1'
+
+
 def simulation_provider(config):
     code = config['provider_code']
     if code == LOCAL_PROVIDER:
         return SimulationRulesProvider()
     # Opt-in explícito permite analisar com LLM real mantendo as ações simuladas.
-    if os.getenv('AITRACK_EXTERNAL_AI_IN_SIMULATION', '0') == '1':
+    if external_ai_in_simulation():
         return resilient_provider(config)
     return SimulationFallbackProvider(code)
 

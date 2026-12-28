@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Dict, Optional
 
 from .agent_dispatch import LOCAL_MODEL, LOCAL_PROVIDER
+from .ai_provider import CLAUDE_CODE_PROVIDER
 from .monitor_db import get_connection
 from .tenant_scope import current_tenant_id
 
@@ -16,7 +17,7 @@ REQUIRED_LIMITS = {
     'max_context_events': (1, 500),
     'max_actions_per_run': (0, 20),
 }
-SUPPORTED_PROVIDERS = {'anthropic', 'deepseek', 'openai', LOCAL_PROVIDER}
+SUPPORTED_PROVIDERS = {CLAUDE_CODE_PROVIDER, 'anthropic', 'deepseek', 'openai', LOCAL_PROVIDER}
 
 
 def validate_activation_readiness(config: Dict, autonomy: Optional[Dict]):

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from server.agent_analysis_worker import AgentAnalysisWorker,SEVERITY_PRIORITY
 from server.agent_tool_policy import ToolPermission,ToolPolicySet
+from server.ai_provider import CLAUDE_CODE_LEASE_SECONDS, CLAUDE_CODE_PROVIDER, DecisionResult
 
 
 MIGRATION=Path(__file__).resolve().parents[1]/'migrations'/'038_create_agent_analysis_jobs.sql'
@@ -67,6 +68,33 @@ def test_worker_requeues_explicit_failure_without_fabricating_decision(monkeypat
 
 def test_empty_queue_does_nothing():
     assert AgentAnalysisWorker('worker-1',Repo(),tool_service=Tools()).process_one() is None
+
+
+def test_claude_code_uses_extended_lease_and_persists_http_metadata(monkeypatch):
+    repo = Repo({**work(), 'provider_code': CLAUDE_CODE_PROVIDER})
+    events = []
+    repo.extend_claude_code_lease = lambda *args: events.append(('lease', args))
+    monkeypatch.setattr('server.agent_analysis_worker.load_tool_policy', lambda _id: ToolPolicySet(7, {}))
+
+    def analyze(request):
+        events.append(('request', request.timeout_seconds))
+        return DecisionResult(
+            CLAUDE_CODE_PROVIDER, 'claude-opus-5-6', 'chat-test', decision(), '', '',
+            42, 30, http_status=200, finish_reason='stop',
+        )
+
+    def finish(_public_id, payload):
+        events.append(('finish', payload['output']))
+        return {'id': 5}
+
+    result = AgentAnalysisWorker(
+        'worker-1', repo, lambda _config: SimpleNamespace(generate_decision=analyze),
+        Tools(), lambda *_args: {'id': 5, 'public_id': 'run-5', 'version': 1}, finish,
+    ).process_one()
+    assert result['status'] == 'completed'
+    assert events[0] == ('lease', (3, 'worker-1'))
+    assert 3 * 2400 < events[1][1] < CLAUDE_CODE_LEASE_SECONDS
+    assert events[2][1]['http_status'] == 200 and events[2][1]['finish_reason'] == 'stop'
 
 
 def test_priority_mapping_and_migration_contract():

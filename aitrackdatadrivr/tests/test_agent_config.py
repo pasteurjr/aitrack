@@ -63,6 +63,9 @@ def test_validation_canonicalizes_content_and_hash_is_repeatable():
 def test_activation_readiness_requires_supported_provider_policy_and_action_capacity():
     config={'provider_code':'openai','limits_json':'{"max_actions_per_run":1}'}
     assert agent_config_db.validate_activation_readiness(config,{'autonomy_level':'execute'})
+    assert agent_config_db.validate_activation_readiness(
+        {**config, 'provider_code': 'claude_code_api'}, {'autonomy_level': 'execute'},
+    )
     with pytest.raises(ValueError,match='Provedor'):
         agent_config_db.validate_activation_readiness({**config,'provider_code':'unknown'},{'autonomy_level':'observe'})
     with pytest.raises(ValueError,match='política'):

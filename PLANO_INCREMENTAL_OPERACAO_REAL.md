@@ -309,3 +309,16 @@ O próximo bloco é a consulta de sensores. Esperado: a aba abre com as últimas
 | Prontidão da operação | API e componentes essenciais disponíveis. | API responde e o MySQL está acessível. `/health/ready` devolveu 503, com serviço de ações em estado desconhecido. |
 | Ação automática de agente | Evento gera decisão e ação controlada com confirmação. | Há análises reais manuais e ensaio isolado. Prova contínua no modo misto segue pendente. |
 | Precisão da cerca em borda | Separar saídas reais de oscilação de GPS. | Na amostra rotulada houve 4 falsos positivos em 20 negativos e 16 falsos negativos em 20 positivos. Calibração pendente. |
+
+## 16. Integração Claude Code API · 28/12/2026
+
+**Checkpoint:** `4dc7b38`. A integração complementa o requisito de provedor de linguagem dos agentes, sem alterar a contagem original de etapas.
+
+| Verificação | Resultado esperado | Resultado obtido |
+|---|---|---|
+| Health e Chat Completions | Respostas HTTP do servidor configurado. | Os dois `curl` retornaram `000`. A conexão TCP na porta 4443 foi recusada antes do HTTP. |
+| Adaptador dos agentes | Backend com timeout de 2.400 s por tentativa, retentativas e validação de JSON completo. | SDK testado com transporte controlado. Erro de rede e 503 foram seguidos por sucesso com `finish_reason=stop`. Resposta truncada foi descartada e 401 foi reportado sem repetir. |
+| Caso de cerca com dados sintéticos | Status HTTP, motivo de conclusão e usage do provedor. | O cliente tentou conectar e permaneceu sem resposta HTTP, `finish_reason` ou `usage`. |
+| Regressão | Preservar o worker, a configuração e a compilação. | 660 testes de backend passaram, 13 pulados. 120 testes do App 2 e build aprovados. |
+
+A execução do provedor acontece em segundo plano. O caminho automático de incidentes inicia em simulação integral, com opt-in da IA externa. A revisão de cerca usa seu worker existente conforme as políticas do agente. A configuração exige validação de conectividade antes de ativar o provedor nos agentes existentes.

@@ -1227,6 +1227,8 @@ Pesos no score (T0.6): acrescentar `aggressive_driving: 4.0` e `fatigue_suspecte
 
 | 2026-12-25 | Auditoria funcional consolidada | este commit | Reclassificadas as 37 entregas do handoff e 74 do plano. Prontidão 503, latência de sensores, inconsistências de score e autonomia parcial documentadas no [estado atual](docs/ESTADO_ATUAL_AITRACK_2026-12-25.md). |
 
+| 2026-12-28 | Integração Claude Code API | este commit | Adaptador Chat Completions no backend e opção de configuração de agentes. Timeout de 2.400 s por tentativa, até três tentativas e descarte de respostas truncadas. 660 testes backend, 120 App 2 e build passaram. Health, POST e caso real sem resposta HTTP por conexão recusada na porta 4443. |
+
 ---
 
 ## Apêndice A — Endpoints

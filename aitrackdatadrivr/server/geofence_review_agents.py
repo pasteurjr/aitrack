@@ -7,7 +7,7 @@ from datetime import datetime
 
 from .agent_config_db import _serialize
 from .agent_run_db import create_run, finish_run, _serialize as serialize_run, _decision
-from .ai_provider import DecisionRequest, create_provider
+from .ai_provider import CLAUDE_CODE_LEASE_SECONDS, CLAUDE_CODE_PROVIDER, DecisionRequest, create_provider
 from .agent_analysis_worker import simulation_provider
 from .agent_dispatch import LOCAL_PROVIDER
 from .geofence_review_db import REVIEW_SELECT, decide_review
@@ -58,11 +58,15 @@ def review_and_agents(review_id, tenant_id=None):
         conn.close()
 
 
-def analyze_review(review_id, agent_key, *, tenant_id=None):
+def analyze_review(review_id, agent_key, *, tenant_id=None, background=False):
     review, configs = review_and_agents(review_id, tenant_id)
     config = next((item for item in configs if item['agent_key'] == agent_key), None)
     if not config:
         raise ValueError('Agente ou revisão não disponível para análise')
+    claude_code = config['provider_code'] == CLAUDE_CODE_PROVIDER
+    if claude_code and not background:
+        raise ValueError('A análise do Claude Code é feita em segundo plano. A revisão humana está disponível nesta tela.')
+    timeout_seconds = CLAUDE_CODE_LEASE_SECONDS if claude_code else config['limits']['timeout_seconds']
     key = f"crossing-review:{review_id}:v{review['version']}:config:{config['id']}"
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
@@ -82,7 +86,7 @@ def analyze_review(review_id, agent_key, *, tenant_id=None):
                 return serialize_run(previous, _decision(cursor, previous['id']))
             if previous['status'] == 'running':
                 age = (datetime.now() - previous['started_at']).total_seconds()
-                if age <= config['limits']['timeout_seconds'] + 30:
+                if age <= timeout_seconds + 30:
                     return serialize_run(previous, None)
                 finish_run(previous['public_id'], {
                     'status': 'timed_out', 'expected_version': previous['version'],
@@ -118,15 +122,18 @@ def analyze_review(review_id, agent_key, *, tenant_id=None):
         result = provider.generate_decision(DecisionRequest(
             model=config['model_code'], instructions=instructions, input=run['input'],
             context=run['context'], max_output_tokens=int(config['limits'].get('max_output_tokens', 2000)),
-            temperature=0, timeout_seconds=config['limits']['timeout_seconds'],
+            temperature=0, timeout_seconds=timeout_seconds,
             correlation_id=key,
         ))
         if len(result.decision['proposed_actions']) > config['limits']['max_actions_per_run']:
             raise ValueError('O agente excedeu o limite de ações da configuração')
+        output = {'provider_request_id': result.provider_request_id,
+                  'decision_provider': result.provider, 'resolved_model': result.model}
+        if result.http_status is not None:
+            output.update(http_status=result.http_status, finish_reason=result.finish_reason)
         return finish_run(run['public_id'], {
             'status': 'succeeded', 'expected_version': run['version'], 'decision': result.decision,
-            'output': {'provider_request_id': result.provider_request_id,
-                       'decision_provider': result.provider, 'resolved_model': result.model},
+            'output': output,
             'input_tokens': result.input_tokens, 'output_tokens': result.output_tokens,
         })
     except Exception:
@@ -225,7 +232,7 @@ def process_pending_reviews():
                 if not cursor.fetchone():
                     continue
                 try:
-                    analyze_review(review['id'], config['agent_key'], tenant_id=review['tenant_id'])
+                    analyze_review(review['id'], config['agent_key'], tenant_id=review['tenant_id'], background=True)
                 except Exception:
                     LOGGER.warning('Análise de revisão %s aguardando nova avaliação', review['id'])
                 break

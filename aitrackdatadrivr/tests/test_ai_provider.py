@@ -1,16 +1,23 @@
 from types import SimpleNamespace
 import json
 
+import httpx
+from openai import OpenAI
 import pytest
 
 from server.ai_provider import (
     AnthropicDecisionProvider,
+    CLAUDE_CODE_BASE_URL,
+    CLAUDE_CODE_PROVIDER,
+    CLAUDE_CODE_TIMEOUT_SECONDS,
     DecisionRequest,
     DeterministicDecisionProvider,
     DeepSeekDecisionProvider,
     OpenAIDecisionProvider,
     ProviderConfigurationError,
+    ProviderError,
     ProviderResponseError,
+    ProviderTruncatedResponse,
     create_provider,
 )
 from server.agent_decision_schema import SCHEMA_VERSION
@@ -80,7 +87,7 @@ def test_openai_adapter_uses_responses_api_configured_model_and_no_storage():
     assert result.provider == 'openai' and result.provider_request_id == 'resp-1'
 
 
-@pytest.mark.parametrize('adapter', ['anthropic', 'openai', 'deepseek'])
+@pytest.mark.parametrize('adapter', ['anthropic', 'openai', 'deepseek', CLAUDE_CODE_PROVIDER])
 def test_factory_requires_secret_and_never_falls_back(adapter):
     with pytest.raises(ProviderConfigurationError):
         create_provider(adapter, {})
@@ -165,6 +172,100 @@ def test_deepseek_rejects_empty_invalid_and_truncated_decisions(content, stop):
 def test_deepseek_does_not_send_key_to_an_untrusted_endpoint():
     with pytest.raises(ProviderConfigurationError, match='Endpoint'):
         create_provider('deepseek', {'DEEPSEEK_API_KEY': 'secret', 'DEEPSEEK_BASE_URL': 'https://untrusted.invalid'})
+
+
+@pytest.fixture
+def claude_transport(monkeypatch):
+    import openai
+
+    calls, replies = [], []
+    factory = OpenAI
+
+    def handle(req):
+        calls.append(req)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def client(**kwargs):
+        assert kwargs['timeout'] == CLAUDE_CODE_TIMEOUT_SECONDS
+        assert kwargs['max_retries'] == 2
+        assert not kwargs['http_client'].follow_redirects
+        kwargs['http_client'].close()
+        kwargs['http_client'] = httpx.Client(transport=httpx.MockTransport(handle))
+        return factory(**kwargs)
+
+    monkeypatch.setattr(openai, 'OpenAI', client)
+    monkeypatch.setattr('openai._base_client.time.sleep', lambda _seconds: None)
+    provider = create_provider(CLAUDE_CODE_PROVIDER, {
+        'CLAUDE_API_KEY': 'test-only',
+        'CLAUDE_API_BASE_URL': CLAUDE_CODE_BASE_URL,
+        'CLAUDE_API_MODEL': 'claude-opus-5-6',
+        'CLAUDE_API_REASONING_EFFORT': 'xhigh',
+    })
+    yield provider, calls, replies
+    provider.client.close()
+
+
+def claude_response(finish_reason='stop'):
+    return httpx.Response(200, json={
+        'id': 'claude-test', 'created': 1, 'object': 'chat.completion',
+        'model': 'claude-opus-5-6',
+        'choices': [{'index': 0, 'finish_reason': finish_reason,
+                     'message': {'role': 'assistant', 'content': json.dumps(decision())}}],
+        'usage': {'prompt_tokens': 42, 'completion_tokens': 30, 'total_tokens': 72},
+    })
+
+
+def test_claude_code_retries_network_and_5xx_and_normalizes_complete_decision(claude_transport):
+    provider, calls, replies = claude_transport
+    replies.extend([httpx.ConnectError('test connection'), httpx.Response(503), claude_response()])
+    result = provider.generate_decision(request(''))
+    assert len(calls) == 3
+    assert str(calls[-1].url) == f'{CLAUDE_CODE_BASE_URL}/chat/completions'
+    assert calls[-1].headers['Authorization'] == 'Bearer test-only'
+    body = json.loads(calls[-1].content)
+    assert body['model'] == 'claude-opus-5-6' and body['reasoning_effort'] == 'xhigh'
+    assert 'tools' not in body and 'response_format' not in body
+    assert result.http_status == 200 and result.finish_reason == 'stop'
+    assert (result.input_tokens, result.output_tokens) == (42, 30)
+    assert result.decision == decision()
+
+
+def test_claude_code_discards_truncated_response_without_retry(claude_transport):
+    provider, calls, replies = claude_transport
+    replies.append(claude_response('length'))
+    with pytest.raises(ProviderTruncatedResponse, match='incompleta'):
+        provider.generate_decision(request('claude-sonnet-5-6'))
+    assert len(calls) == 1
+    assert json.loads(calls[0].content)['model'] == 'claude-sonnet-5-6'
+
+
+def test_claude_code_does_not_retry_bad_token(claude_transport):
+    provider, calls, replies = claude_transport
+    replies.append(httpx.Response(401, json={'error': {'message': 'secret response body'}}))
+    with pytest.raises(ProviderError, match='^Claude Code API retornou HTTP 401$'):
+        provider.generate_decision(request())
+    assert len(calls) == 1
+
+
+def test_claude_code_refuses_unapproved_url():
+    with pytest.raises(ProviderConfigurationError, match='BASE_URL'):
+        create_provider(CLAUDE_CODE_PROVIDER, {
+            'CLAUDE_API_KEY': 'test-only', 'CLAUDE_API_BASE_URL': 'http://localhost:11235/v1',
+        })
+
+
+def test_claude_code_geofence_review_refuses_synchronous_analysis(monkeypatch):
+    from server import geofence_review_agents
+
+    monkeypatch.setattr(geofence_review_agents, 'review_and_agents', lambda *_args: (
+        {'id': 7}, [{'agent_key': 'test-agent', 'provider_code': CLAUDE_CODE_PROVIDER}],
+    ))
+    monkeypatch.setattr(geofence_review_agents, 'get_connection', lambda: pytest.fail('análise síncrona'))
+    with pytest.raises(ValueError, match='segundo plano'):
+        geofence_review_agents.analyze_review(7, 'test-agent')
 
 
 def test_external_ai_in_simulation_requires_explicit_opt_in(monkeypatch):
